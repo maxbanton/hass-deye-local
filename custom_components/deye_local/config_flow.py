@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -34,6 +35,8 @@ from .const import (
 from .models import IDENTITY_BLOCK, REG_DEVICE_TYPE, REG_SERIAL, Support, family_for
 from .protocol import decode_ascii
 from .transport import DeyeTransport, TransportError
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -172,7 +175,8 @@ class DeyeLocalConfigFlow(ConfigFlow, domain=DOMAIN):
         assert self._info is not None
         try:
             self._identity = await async_identify(self._info)
-        except TransportError:
+        except TransportError as err:
+            _LOGGER.debug("Could not identify the inverter behind %s: %s", self._info.address, err)
             return self.async_show_form(
                 step_id="identify",
                 errors={"base": "cannot_connect"},
