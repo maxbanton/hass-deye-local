@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.backends.device import BLEDevice
+from bleak.backends.service import BleakGATTService
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
 from . import protocol
@@ -27,6 +28,7 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 SUBSCRIBE_TIMEOUT = 10.0
+BASE_UUID_SUFFIX = "-0000-1000-8000-00805f9b34fb"
 
 
 class TransportError(Exception):
@@ -77,8 +79,14 @@ class DeyeTransport:
             )
             if self._closed:
                 raise TransportError("transport closed while connecting")
-            async with asyncio.timeout(SUBSCRIBE_TIMEOUT):
+            try:
                 self._command_char, notify = self._resolve_characteristics(self._client)
+            except TransportError:
+                # Bleak may have reused a service list from an earlier
+                # connection; drop it so the next attempt discovers again.
+                await self._async_clear_cache()
+                raise
+            async with asyncio.timeout(SUBSCRIBE_TIMEOUT):
                 await self._client.start_notify(notify, self._on_notify)
             reply = await self._command(protocol.HANDSHAKE, protocol.handshake_complete)
             self.logger_type = protocol.parse_handshake(reply)
@@ -177,28 +185,53 @@ class DeyeTransport:
         _LOGGER.debug("Logger %s disconnected", self._device.address)
         self._received.set()
 
+    async def _async_clear_cache(self) -> None:
+        assert self._client is not None
+        try:
+            await self._client.clear_cache()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Clearing the service cache of %s failed: %s", self._device.address, err)
+
     def _resolve_characteristics(
         self, client: BleakClientWithServiceCache
     ) -> tuple[BleakGATTCharacteristic, BleakGATTCharacteristic]:
-        """Resolve the command and reply characteristics."""
-        services = client.services
+        """Resolve the command and reply characteristics.
 
-        # FEC7 and FED8 are found in whichever service holds them.
-        command = services.get_characteristic(COMMAND_CHAR)
-        notify = services.get_characteristic(NOTIFY_CHAR)
+        Searched service by service: a UUID lookup across all services fails
+        when two services carry the same characteristic.
+        """
+        services = list(client.services)
 
-        if command is not None and notify is not None:
-            _LOGGER.debug("Using the 0922 GATT layout")
-            return command, notify
+        # FEC7 and FED8 are used in whichever service holds them both.
+        for service in services:
+            command = service.get_characteristic(COMMAND_CHAR)
+            notify = service.get_characteristic(NOTIFY_CHAR)
+            if command is not None and notify is not None:
+                _LOGGER.debug("Using the 0922 GATT layout")
+                return command, notify
 
-        service = services.get_service(FEE7_SERVICE_UUID)
-
-        if service is not None:
+        for service in services:
+            if service.uuid != FEE7_SERVICE_UUID:
+                continue
             command = service.get_characteristic(COMMAND_CHAR)
             notify = service.get_characteristic(FEE7_NOTIFY_CHAR)
-
             if command is not None and notify is not None:
                 _LOGGER.debug("Using the FEE7 GATT layout")
                 return command, notify
 
-        raise TransportError("unsupported GATT layout")
+        raise TransportError(f"unsupported GATT layout: {_describe(services) or 'no services'}")
+
+
+def _short_uuid(uuid: str) -> str:
+    if uuid.startswith("0000") and uuid.endswith(BASE_UUID_SUFFIX):
+        return uuid[4:8]
+    return uuid
+
+
+def _describe(services: list[BleakGATTService]) -> str:
+    """Services and their characteristics, e.g. 0922[fec7,fed8]."""
+    return ", ".join(
+        f"{_short_uuid(service.uuid)}"
+        f"[{','.join(_short_uuid(char.uuid) for char in service.characteristics)}]"
+        for service in services
+    )
