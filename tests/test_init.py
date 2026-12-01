@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_ADDRESS, STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -602,3 +602,46 @@ async def test_three_phase_totals_never_read_the_high_words(hass: HomeAssistant)
     assert _watts(hass, "grid_power") == 14
     # Load and generator high words still arrive inside the reads of their neighbours.
     assert all(start + count <= 0x02AF for start, count in transport().reads if start < 0x2700)
+
+
+@pytest.mark.parametrize(("device_type", "kept"), [(5, False), (3, True)])
+async def test_dc_temperature_left_by_an_older_version(
+    hass: HomeAssistant, device_type: int, kept: bool
+) -> None:
+    # Three phase hybrids hold a fixed 25.0 °C in the DC temperature register.
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=ADDRESS,
+        data={CONF_ADDRESS: ADDRESS, CONF_DEVICE_TYPE: device_type, CONF_SERIAL: "2603125693"},
+        minor_version=2,
+    )
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    entity_ids = {
+        key: registry.async_get_or_create(
+            "sensor", DOMAIN, f"2603125693_{key}", config_entry=entry
+        ).entity_id
+        for key in ("dc_temperature", "ac_temperature")
+    }
+    # The platform creates a removed entity again, so watch the removals.
+    removed: list[str] = []
+
+    @callback
+    def _on_update(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        if event.data["action"] == "remove":
+            removed.append(event.data["entity_id"])
+
+    hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _on_update)
+
+    registers = SG05LP3_12K if device_type == 5 else None
+    with patch(
+        "custom_components.deye_local.coordinator.DeyeTransport",
+        lambda device: FakeTransport(device, registers),
+    ):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert removed == ([] if kept else [entity_ids["dc_temperature"]])
+    dc = registry.async_get_entity_id("sensor", DOMAIN, "2603125693_dc_temperature")
+    assert (dc is not None) is kept
