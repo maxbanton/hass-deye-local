@@ -241,6 +241,9 @@
       "grid_l3_voltage": {
         "name": "Grid L3 voltage"
       },
+      "inverter_grid_port_power": {
+        "name": "Inverter grid port power"
+      },
       "grid_power": {
         "name": "Grid power"
       },

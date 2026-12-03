@@ -755,6 +755,12 @@ SINGLE_PHASE = Family(
         volts("grid_voltage", "Grid voltage", 0x0096),
         hertz("grid_frequency", "Grid frequency", 0x004F),
         power("grid_power", "Grid power", 0x00A9, coarse=Coarse.POWER),
+        power(
+            "inverter_grid_port_power",
+            "Inverter grid port power",
+            0x00A7,
+            coarse=Coarse.POWER,
+        ),
         amps("grid_current", "Grid current", 0x00A0, enabled=False),
         power("external_ct_power", "External CT power", 0x00AC, enabled=False, coarse=Coarse.POWER),
         volts("output_voltage", "Output voltage", 0x009C, enabled=False),
