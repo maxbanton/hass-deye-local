@@ -755,6 +755,9 @@ SINGLE_PHASE = Family(
         volts("grid_voltage", "Grid voltage", 0x0096),
         hertz("grid_frequency", "Grid frequency", 0x004F),
         power("grid_power", "Grid power", 0x00A9, coarse=Coarse.POWER),
+        # Physical inverter grid port power, distinct from the external CT
+        # measurement at the grid connection point.
+        # Positive when importing, negative when exporting from the inverter.
         power(
             "inverter_grid_port_power",
             "Inverter grid port power",
