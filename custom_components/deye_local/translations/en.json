@@ -262,6 +262,9 @@
       "inverter_grid_port_l3_current": {
         "name": "Inverter grid port L3 current"
       },
+      "inverter_grid_port_power": {
+        "name": "Inverter grid port power"
+      },
       "inverter_l1_current": {
         "name": "Inverter L1 current"
       },
