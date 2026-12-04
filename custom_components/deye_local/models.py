@@ -762,6 +762,7 @@ SINGLE_PHASE = Family(
             "inverter_grid_port_power",
             "Inverter grid port power",
             0x00A7,
+            enabled=False,
             coarse=Coarse.POWER,
         ),
         amps("grid_current", "Grid current", 0x00A0, enabled=False),
