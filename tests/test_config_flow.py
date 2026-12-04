@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -86,10 +87,14 @@ async def test_experimental_family_is_flagged(hass: HomeAssistant) -> None:
     assert result["description_placeholders"]["support"].startswith("Experimental")
 
 
-async def test_unreachable_logger_offers_a_retry(hass: HomeAssistant) -> None:
+async def test_unreachable_logger_offers_a_retry(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="custom_components.deye_local")
     result = await _discover(hass, identify=AsyncMock(side_effect=TransportError("timeout")))
     assert result["step_id"] == "identify"
     assert result["errors"] == {"base": "cannot_connect"}
+    assert f"Could not identify the inverter behind {ADDRESS}: timeout" in caplog.text
 
     with patch(IDENTIFY, AsyncMock(return_value=SINGLE_PHASE)):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
