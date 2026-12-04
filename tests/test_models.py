@@ -409,3 +409,47 @@ def test_single_phase_rated_power():
 def test_protocol_version_reads_as_in_the_deye_app():
     protocol = next(s for s in SINGLE_PHASE.sensors if s.key == "protocol_version")
     assert decode(protocol, {0x0002: 0x0201}) == "0201"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (65383, -1530),
+        (65509, -270),
+        (153, 1530),
+        (27, 270),
+        (0, 0),
+    ],
+)
+def test_single_phase_inverter_grid_port_power_coarse(raw, expected):
+    regs = dict(SNAPSHOT_10K)
+    regs[0x00A7] = raw
+
+    assert (
+        decode(
+            SENSORS["inverter_grid_port_power"],
+            regs,
+            _coarse(regs),
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (65383, -153),
+        (65509, -27),
+        (153, 153),
+        (27, 27),
+        (0, 0),
+    ],
+)
+def test_single_phase_inverter_grid_port_power(raw, expected):
+    assert (
+        decode(
+            SENSORS["inverter_grid_port_power"],
+            {0x00A7: raw},
+        )
+        == expected
+    )

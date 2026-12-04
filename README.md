@@ -199,7 +199,10 @@ Deye Single phase hybrid        inverter, grid, load, PV, battery totals, BMS
   inverter and load power; PV power per string; inverter temperatures; battery,
   grid, load and PV energy counters; the BMS values and the charge and
   discharge limits it asks for; whether the grid relay is closed; the rated
-  power; signal strength of the Bluetooth link. Three phase hybrids add per-phase readings: inverter voltage,
+  power; signal strength of the Bluetooth link. Single phase hybrids add the
+  power at the inverter's grid port, which differs from grid power only when
+  some loads are wired between the external CT or meter and the inverter.
+  Three phase hybrids add per-phase readings: inverter voltage,
   current and power, UPS power, load voltage and power, CT current and power,
   and the current at the inverter's grid port. The grid port current is what
   the Deye app shows as grid current; it is measured inside the inverter, not
@@ -208,9 +211,9 @@ Deye Single phase hybrid        inverter, grid, load, PV, battery totals, BMS
 - **Battery modules**: see below.
 
 The essentials are enabled by default. Per-string voltages and currents,
-generator, output and CT details, the grid power factor, the protocol version
-and the inverter clock are available but disabled, and so are the BMS values;
-enable any you need from the entity settings.
+generator, output and CT details, grid port power, the grid power factor, the
+protocol version and the inverter clock are available but disabled, and so are
+the BMS values; enable any you need from the entity settings.
 
 Power and current are signed: battery power and current are negative while the
 battery charges; grid power is positive while importing.
