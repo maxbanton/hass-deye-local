@@ -32,6 +32,14 @@ def reply_for(start: int, count: int, values: list[int]) -> str:
     return "+ok=" + (body + bytes([crc & 0xFF, crc >> 8])).hex().upper()
 
 
+def fake_service(uuid: str, characteristics: dict[str, MagicMock]) -> MagicMock:
+    service = MagicMock()
+    service.uuid = uuid
+    service.characteristics = list(characteristics.values())
+    service.get_characteristic.side_effect = characteristics.get
+    return service
+
+
 class FakeLogger:
     """Answers commands like the logger: replies arrive as one or more notifications."""
 
@@ -43,6 +51,7 @@ class FakeLogger:
         *,
         has_command: bool = True,
         has_notify: bool = True,
+        command_properties: tuple[str, ...] = ("write",),
     ) -> None:
         self.chunk = chunk
         self.is_connected = True
@@ -57,7 +66,7 @@ class FakeLogger:
 
         self.command_characteristic = MagicMock()
         self.command_characteristic.uuid = COMMAND_CHAR
-        self.command_characteristic.properties = ["write"]
+        self.command_characteristic.properties = list(command_properties)
 
         self.notify_characteristic = MagicMock()
         self.notify_characteristic.uuid = notify_char
@@ -71,14 +80,12 @@ class FakeLogger:
         if has_notify:
             characteristics[notify_char] = self.notify_characteristic
 
-        service = MagicMock()
-        service.get_characteristic.side_effect = characteristics.get
+        self.services = [fake_service(service_uuid, characteristics)]
+        self.cache_cleared = 0
 
-        self.services = MagicMock()
-        self.services.get_service.side_effect = lambda uuid: (
-            service if uuid == self.service_uuid else None
-        )
-        self.services.get_characteristic.side_effect = characteristics.get
+    async def clear_cache(self) -> bool:
+        self.cache_cleared += 1
+        return True
 
     async def start_notify(self, char, callback) -> None:
         assert char is self.notify_characteristic
@@ -153,6 +160,37 @@ async def test_handshake_without_line_ending(logger, transport) -> None:
     assert transport.logger_type == "21511,21511"
     char, data, response = logger.written[0]
     assert (char, data, response) == (COMMAND_CHAR, b"AT+DTYPE\n", True)
+
+
+@pytest.mark.parametrize(
+    ("properties", "response"),
+    [
+        (("write",), True),
+        (("write", "write-without-response"), True),
+        (("write-without-response",), False),
+    ],
+)
+async def test_commands_use_the_write_mode_the_logger_offers(
+    transport, properties, response
+) -> None:
+    fake = FakeLogger(
+        service_uuid=FEE7_SERVICE_UUID,
+        notify_char=FEE7_NOTIFY_CHAR,
+        command_properties=properties,
+    )
+
+    async def connect(*args, **kwargs):
+        return fake
+
+    with patch("custom_components.deye_local.transport.establish_connection", connect):
+        await transport.async_connect()
+        assert await transport.async_read(0, 1) == [3]
+        await transport.async_disconnect()
+
+    assert [written[2] for written in fake.written] == [response, response]
+    # Each command is a single write of the whole line, longer than one BLE packet.
+    assert all(data.endswith(b"\n") for _, data, _ in fake.written)
+    assert len(fake.written[1][1]) > 20
 
 
 async def test_reply_split_over_notifications_is_reassembled(logger, transport) -> None:
@@ -437,6 +475,63 @@ async def test_unsupported_gatt_layout(
     assert not transport.connected
     assert not fake.is_connected
     assert not fake.written
+    assert fake.cache_cleared == 1
+
+
+async def _connect_to(transport, fake) -> None:
+    async def connect(*args, **kwargs):
+        return fake
+
+    with patch("custom_components.deye_local.transport.establish_connection", connect):
+        await transport.async_connect()
+
+
+async def test_unsupported_gatt_layout_names_what_was_found(transport) -> None:
+    fake = FakeLogger(has_notify=False)
+    fake.services.append(fake_service("0000180a-0000-1000-8000-00805f9b34fb", {}))
+    custom = MagicMock(uuid="12345678-1234-1234-1234-123456789abc")
+    fake.services.append(fake_service(custom.uuid, {custom.uuid: custom}))
+
+    with pytest.raises(TransportError) as err:
+        await _connect_to(transport, fake)
+
+    assert str(err.value) == (
+        "unsupported GATT layout: 0922[fec7], 180a[], "
+        "12345678-1234-1234-1234-123456789abc[12345678-1234-1234-1234-123456789abc]"
+    )
+
+
+async def test_unsupported_gatt_layout_without_services(transport) -> None:
+    fake = FakeLogger()
+    fake.services = []
+
+    with pytest.raises(TransportError, match="unsupported GATT layout: no services"):
+        await _connect_to(transport, fake)
+
+
+async def test_failed_cache_clear_keeps_the_layout_error(transport) -> None:
+    fake = FakeLogger(has_command=False)
+
+    async def broken() -> bool:
+        raise OSError("gone")
+
+    fake.clear_cache = broken
+
+    with pytest.raises(TransportError, match="unsupported GATT layout"):
+        await _connect_to(transport, fake)
+    assert not fake.is_connected
+
+
+async def test_command_characteristic_in_another_service_too(transport) -> None:
+    fake = FakeLogger()
+    stray = MagicMock(uuid=COMMAND_CHAR)
+    fake.services.insert(
+        0, fake_service("0000ffff-0000-1000-8000-00805f9b34fb", {COMMAND_CHAR: stray})
+    )
+
+    await _connect_to(transport, fake)
+    assert await transport.async_read(0, 1) == [3]
+    assert fake.cache_cleared == 0
 
 
 async def test_0922_characteristics_in_another_service(

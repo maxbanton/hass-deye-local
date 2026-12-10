@@ -29,7 +29,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import DeyeLocalCoordinator
-from .entity import async_register_device, inverter_device_info, inverter_identifier
+from .entity import async_register_device, inverter_device_fields, inverter_identifier
 from .models import Support, family_for
 from .services import async_setup_services
 
@@ -78,6 +78,16 @@ def _enable_default_controls(hass: HomeAssistant, coordinator: DeyeLocalCoordina
             registry.async_update_entity(entity.entity_id, disabled_by=None)
 
 
+@callback
+def _remove_retired_entities(hass: HomeAssistant, coordinator: DeyeLocalCoordinator) -> None:
+    registry = er.async_get(hass)
+    prefix = f"{inverter_identifier(coordinator)}_"
+    retired = set(coordinator.family.retired)
+    for entity in er.async_entries_for_config_entry(registry, coordinator.config_entry.entry_id):
+        if entity.unique_id.startswith(prefix) and entity.unique_id.removeprefix(prefix) in retired:
+            registry.async_remove(entity.entity_id)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) -> bool:
     await async_add_card_resource(hass)
     address = entry.data[CONF_ADDRESS]
@@ -106,7 +116,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
     entry.runtime_data = coordinator
     # Battery module devices hang off the inverter, so it has to exist first.
     coordinator.inverter_device_id = async_register_device(
-        hass, entry, inverter_device_info(coordinator), None
+        hass, entry, inverter_device_fields(coordinator), None
     )
 
     @callback
@@ -137,6 +147,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
         )
 
     _enable_default_controls(hass, coordinator)
+    _remove_retired_entities(hass, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     options = dict(entry.options)
 
