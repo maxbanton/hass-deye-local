@@ -216,12 +216,21 @@ async def test_unload_releases_the_logger(hass: HomeAssistant) -> None:
     assert not transport().connected
 
 
+def _devices(hass: HomeAssistant) -> list[dr.DeviceEntry]:
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    return dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+
+
 def _battery_devices(hass: HomeAssistant) -> dict[str, dr.DeviceEntry]:
     return {
         device.serial_number: device
-        for device in dr.async_get(hass).devices.values()
+        for device in _devices(hass)
         if device.model == "Battery module"
     }
+
+
+def _inverter_device(hass: HomeAssistant) -> dr.DeviceEntry:
+    return next(device for device in _devices(hass) if (DOMAIN, "2603125693") in device.identifiers)
 
 
 async def _rescan(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -232,7 +241,7 @@ async def _rescan(hass: HomeAssistant, entry: MockConfigEntry) -> None:
 
 async def test_battery_modules_become_devices(hass: HomeAssistant) -> None:
     await _setup(hass)
-    inverter = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "2603125693")})
+    inverter = _inverter_device(hass)
     devices = _battery_devices(hass)
     assert set(devices) == {BATTERY_1, BATTERY_2}
     assert all(device.via_device_id == inverter.id for device in devices.values())
@@ -270,7 +279,7 @@ async def test_removed_battery_goes_unavailable_and_can_be_deleted(
     devices = _battery_devices(hass)
     assert await async_remove_config_entry_device(hass, entry, devices[BATTERY_1])
     assert not await async_remove_config_entry_device(hass, entry, devices[BATTERY_2])
-    inverter = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "2603125693")})
+    inverter = _inverter_device(hass)
     assert not await async_remove_config_entry_device(hass, entry, inverter)
 
 
