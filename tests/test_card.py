@@ -11,12 +11,12 @@ from homeassistant.components.lovelace.resources import (
     ResourceYAMLCollection,
 )
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.deye_local.card import CARD_URL, FRONTEND_PATH
 from custom_components.deye_local.const import DOMAIN
 from custom_components.deye_local.models import FAMILIES
 
+from .framework import MockConfigEntry
 from .test_init import (  # noqa: F401
     _setup,
     auto_enable_custom_integrations,

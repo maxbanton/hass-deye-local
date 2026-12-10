@@ -35,11 +35,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The newest Home Assistant and test framework need Python 3.14.
+          # Home Assistant's own test package, released with each Home Assistant
+          # version; it needs Python 3.14.
           - home-assistant: latest
             python: "3.14"
-            framework: pytest-homeassistant-custom-component
-          # Oldest supported release (hacs.json): Home Assistant 2025.3.0
+            framework: pytest-homeassistant[bluetooth]
+          # Oldest supported release (hacs.json): Home Assistant 2025.3.0,
+          # before pytest-homeassistant existed.
           - home-assistant: "2025.3.0"
             python: "3.13"
             framework: pytest-homeassistant-custom-component==0.13.221

@@ -9,7 +9,6 @@ from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_USER
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.deye_local.config_flow import Identity, _is_logger
 from custom_components.deye_local.const import (
@@ -22,6 +21,7 @@ from custom_components.deye_local.const import (
 from custom_components.deye_local.transport import TransportError
 
 from .common import ADDRESS, NAME, service_info
+from .framework import MockConfigEntry
 
 IDENTIFY = "custom_components.deye_local.config_flow.async_identify"
 DISCOVERED = "custom_components.deye_local.config_flow.bluetooth.async_discovered_service_info"

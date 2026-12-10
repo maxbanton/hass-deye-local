@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import pytest
 
+from .framework import PACKAGE
 from .test_init import _setup, bluetooth_device, fake_transport  # noqa: F401
 
 diagnostics_helper = pytest.importorskip(
-    "pytest_homeassistant_custom_component.components.diagnostics",
+    f"{PACKAGE}.components.diagnostics",
     reason="diagnostics test helper not available in this test framework release",
 )
 
