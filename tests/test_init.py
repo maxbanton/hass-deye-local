@@ -12,7 +12,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.deye_local import async_remove_config_entry_device
 from custom_components.deye_local.const import (
@@ -26,6 +25,7 @@ from custom_components.deye_local.const import (
 from custom_components.deye_local.models import Coarse
 
 from .common import ADDRESS, FakeTransport, service_info
+from .framework import MockConfigEntry
 from .snapshot import BATTERIES, SNAPSHOT, SNAPSHOT_10K
 from .three_phase_dumps import SG04LP3_10K_SOLAR_SELL_OFF, SG04LP3_10K_SOLAR_SELL_ON, SG05LP3_12K
 
