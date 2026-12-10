@@ -29,7 +29,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import DeyeLocalCoordinator
-from .entity import async_register_device, inverter_device_info, inverter_identifier
+from .entity import async_register_device, inverter_device_fields, inverter_identifier
 from .models import Support, family_for
 from .services import async_setup_services
 
@@ -106,7 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
     entry.runtime_data = coordinator
     # Battery module devices hang off the inverter, so it has to exist first.
     coordinator.inverter_device_id = async_register_device(
-        hass, entry, inverter_device_info(coordinator), None
+        hass, entry, inverter_device_fields(coordinator), None
     )
 
     @callback

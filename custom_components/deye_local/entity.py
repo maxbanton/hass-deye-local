@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant, callback
@@ -18,30 +20,32 @@ def inverter_identifier(coordinator: DeyeLocalCoordinator) -> str:
     return data.get(CONF_SERIAL) or data[CONF_ADDRESS]
 
 
-def inverter_device_info(coordinator: DeyeLocalCoordinator) -> DeviceInfo:
+# Device fields are kept as plain keyword arguments: the device registry takes
+# them as such, and DeviceInfo stopped being a dict that can be unpacked.
+def inverter_device_fields(coordinator: DeyeLocalCoordinator) -> dict[str, Any]:
     data = coordinator.config_entry.data
-    return DeviceInfo(
-        identifiers={(DOMAIN, inverter_identifier(coordinator))},
-        connections={(CONNECTION_BLUETOOTH, data[CONF_ADDRESS])},
-        manufacturer=MANUFACTURER,
-        model=coordinator.family.name,
-        serial_number=data.get(CONF_SERIAL),
-        name=f"Deye {coordinator.family.name}",
-    )
+    return {
+        "identifiers": {(DOMAIN, inverter_identifier(coordinator))},
+        "connections": {(CONNECTION_BLUETOOTH, data[CONF_ADDRESS])},
+        "manufacturer": MANUFACTURER,
+        "model": coordinator.family.name,
+        "serial_number": data.get(CONF_SERIAL),
+        "name": f"Deye {coordinator.family.name}",
+    }
 
 
-def module_device_info(index: int, serial: str) -> DeviceInfo:
-    return DeviceInfo(
-        identifiers={(DOMAIN, f"battery_{serial}")},
-        model="Battery module",
-        serial_number=serial,
-        name=f"Deye battery {index + 1}",
-    )
+def module_device_fields(index: int, serial: str) -> dict[str, Any]:
+    return {
+        "identifiers": {(DOMAIN, f"battery_{serial}")},
+        "model": "Battery module",
+        "serial_number": serial,
+        "name": f"Deye battery {index + 1}",
+    }
 
 
 @callback
 def async_register_device(
-    hass: HomeAssistant, entry: ConfigEntry, info: DeviceInfo, parent_id: str | None
+    hass: HomeAssistant, entry: ConfigEntry, fields: dict[str, Any], parent_id: str | None
 ) -> str:
     """Create a device, link it to its parent, and return its id.
 
@@ -49,7 +53,7 @@ def async_register_device(
     Assistant version, unlike passing the parent in DeviceInfo.
     """
     registry = dr.async_get(hass)
-    device = registry.async_get_or_create(config_entry_id=entry.entry_id, **info)
+    device = registry.async_get_or_create(config_entry_id=entry.entry_id, **fields)
     if parent_id is not None and device.via_device_id != parent_id:
         registry.async_update_device(device.id, via_device_id=parent_id)
     return device.id
@@ -61,7 +65,7 @@ class DeyeLocalEntity(CoordinatorEntity[DeyeLocalCoordinator]):
     def __init__(self, coordinator: DeyeLocalCoordinator, key: str) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{inverter_identifier(coordinator)}_{key}"
-        self._attr_device_info = inverter_device_info(coordinator)
+        self._attr_device_info = DeviceInfo(**inverter_device_fields(coordinator))
 
 
 class DeyeBatteryEntity(CoordinatorEntity[DeyeLocalCoordinator]):
@@ -75,4 +79,4 @@ class DeyeBatteryEntity(CoordinatorEntity[DeyeLocalCoordinator]):
         super().__init__(coordinator)
         self.serial = serial
         self._attr_unique_id = f"{serial}_{key}"
-        self._attr_device_info = module_device_info(index, serial)
+        self._attr_device_info = DeviceInfo(**module_device_fields(index, serial))

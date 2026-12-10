@@ -19,7 +19,7 @@ from .entity import (
     DeyeBatteryEntity,
     DeyeLocalEntity,
     async_register_device,
-    module_device_info,
+    module_device_fields,
 )
 from .models import (
     DEVICE_STATES,
@@ -58,7 +58,7 @@ async def async_setup_entry(
         for serial, index in coordinator.battery_slots.items():
             if serial not in known:
                 async_register_device(
-                    hass, entry, module_device_info(index, serial), coordinator.inverter_device_id
+                    hass, entry, module_device_fields(index, serial), coordinator.inverter_device_id
                 )
         new = [
             BatteryModuleSensor(coordinator, index, serial, sensor)
