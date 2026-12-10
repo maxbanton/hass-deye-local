@@ -155,8 +155,13 @@ class DeyeTransport:
             self._waiting = True
             try:
                 async with asyncio.timeout(REPLY_TIMEOUT):
+                    # Some loggers (M5406) offer only write without response,
+                    # and BlueZ refuses a write with response there. The line
+                    # goes out as one write: split, its reads answer "no data".
                     await client.write_gatt_char(
-                        command_char, (text + "\n").encode(), response=True
+                        command_char,
+                        (text + "\n").encode(),
+                        response="write" in command_char.properties,
                     )
                     while not complete(self._buffer):
                         await self._received.wait()

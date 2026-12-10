@@ -51,6 +51,7 @@ class FakeLogger:
         *,
         has_command: bool = True,
         has_notify: bool = True,
+        command_properties: tuple[str, ...] = ("write",),
     ) -> None:
         self.chunk = chunk
         self.is_connected = True
@@ -65,7 +66,7 @@ class FakeLogger:
 
         self.command_characteristic = MagicMock()
         self.command_characteristic.uuid = COMMAND_CHAR
-        self.command_characteristic.properties = ["write"]
+        self.command_characteristic.properties = list(command_properties)
 
         self.notify_characteristic = MagicMock()
         self.notify_characteristic.uuid = notify_char
@@ -159,6 +160,37 @@ async def test_handshake_without_line_ending(logger, transport) -> None:
     assert transport.logger_type == "21511,21511"
     char, data, response = logger.written[0]
     assert (char, data, response) == (COMMAND_CHAR, b"AT+DTYPE\n", True)
+
+
+@pytest.mark.parametrize(
+    ("properties", "response"),
+    [
+        (("write",), True),
+        (("write", "write-without-response"), True),
+        (("write-without-response",), False),
+    ],
+)
+async def test_commands_use_the_write_mode_the_logger_offers(
+    transport, properties, response
+) -> None:
+    fake = FakeLogger(
+        service_uuid=FEE7_SERVICE_UUID,
+        notify_char=FEE7_NOTIFY_CHAR,
+        command_properties=properties,
+    )
+
+    async def connect(*args, **kwargs):
+        return fake
+
+    with patch("custom_components.deye_local.transport.establish_connection", connect):
+        await transport.async_connect()
+        assert await transport.async_read(0, 1) == [3]
+        await transport.async_disconnect()
+
+    assert [written[2] for written in fake.written] == [response, response]
+    # Each command is a single write of the whole line, longer than one BLE packet.
+    assert all(data.endswith(b"\n") for _, data, _ in fake.written)
+    assert len(fake.written[1][1]) > 20
 
 
 async def test_reply_split_over_notifications_is_reassembled(logger, transport) -> None:
