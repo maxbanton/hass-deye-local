@@ -4,6 +4,22 @@
     "step": {
       "user": {
         "title": "Deye Local",
+        "description": "How should Home Assistant reach the inverter's data logger?",
+        "menu_options": {
+          "pick_logger": "Bluetooth",
+          "tcp": "Modbus TCP over the network"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the connection",
+        "description": "The inverter keeps its entities and their history.",
+        "menu_options": {
+          "pick_logger": "Bluetooth",
+          "tcp": "Modbus TCP over the network"
+        }
+      },
+      "pick_logger": {
+        "title": "Deye Local",
         "description": "Pick the Deye data logger to connect to. Only loggers that Home Assistant can currently hear over Bluetooth are listed.",
         "data": {
           "address": "Data logger"
@@ -20,6 +36,18 @@
       "confirm": {
         "title": "Deye Local",
         "description": "Logger {logger} is connected to a **{model}** inverter (serial {serial}).\n\n{support}\n\nThe logger accepts one Bluetooth connection at a time: while Home Assistant is connected, the Deye app can only use its cloud mode. To use the app's Bluetooth mode, disable this integration entry for a while."
+      },
+      "tcp": {
+        "title": "Modbus TCP",
+        "description": "Modbus TCP is off on a new logger. It needs logger firmware DYDA_WiBLE_1.7.1 or newer. To turn it on, open the logger's IP address in a browser, go to Network Settings, enable Link2 with protocol Modbus Tcp, mode Setting and port 502, and click Confirm. The logger restarts and is ready after about a minute.\n\nGive the logger a fixed IP address in your router, or Home Assistant loses it when the address changes.\n\nModbus TCP has no password: once it is on, any device on your network can change the inverter's settings.",
+        "data": {
+          "host": "IP address or host name",
+          "port": "Port"
+        }
+      },
+      "tcp_confirm": {
+        "title": "Deye Local",
+        "description": "Logger {logger} is connected to a **{model}** inverter (serial {serial}).\n\n{support}"
       }
     },
     "error": {
@@ -27,7 +55,10 @@
     },
     "abort": {
       "already_configured": "This data logger is already configured.",
-      "no_devices_found": "No Deye data logger was found over Bluetooth. You need a Bluetooth adapter or an ESPHome Bluetooth proxy within range of the logger."
+      "inverter_configured": "This inverter is already set up. To change how Home Assistant connects to it, choose Reconfigure in the menu of the existing entry.",
+      "no_devices_found": "No Deye data logger was found over Bluetooth. You need a Bluetooth adapter or an ESPHome Bluetooth proxy within range of the logger.",
+      "reconfigure_successful": "The connection was changed.",
+      "wrong_inverter": "This logger belongs to a different inverter. Add it as a new entry instead."
     }
   },
   "options": {
@@ -38,6 +69,13 @@
         "data": {
           "scan_interval": "Poll interval (seconds)",
           "keep_connected": "Keep the Bluetooth connection open"
+        }
+      },
+      "tcp": {
+        "title": "Connection",
+        "description": "How often Home Assistant reads the inverter. Longer intervals mean fewer database writes.",
+        "data": {
+          "scan_interval": "Poll interval (seconds)"
         }
       }
     }

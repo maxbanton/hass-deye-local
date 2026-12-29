@@ -25,6 +25,7 @@ CONF_COARSE = "coarse"
 # writes. The default leaves room for a reconnect on every poll.
 CONF_SCAN_INTERVAL = "scan_interval"
 DEFAULT_SCAN_INTERVAL = 30  # seconds
+DEFAULT_TCP_SCAN_INTERVAL = 10  # connecting takes no time over TCP
 MIN_SCAN_INTERVAL = 10
 MAX_SCAN_INTERVAL = 300
 
@@ -39,6 +40,9 @@ DEFAULT_KEEP_CONNECTED = False
 STALE_TIMEOUT = 60  # seconds
 
 REPLY_TIMEOUT = 5.0
+
+# Key of the sensor that only Bluetooth entries have.
+SIGNAL_STRENGTH = "signal_strength"
 
 # How often the battery module slots are re-read to notice added or removed modules.
 BATTERY_SCAN_INTERVAL = 300  # seconds
@@ -56,8 +60,16 @@ WRITE_VERIFY_DELAY = 2.0  # seconds
 # so one snapshot taken across a load step cannot flip them.
 UNIT_CHECK_POLLS = 3
 
-# The logger does not answer large reads.
+# The logger does not answer large reads over Bluetooth.
 MAX_BLOCK = 16
+
+# Modbus TCP allows up to 125 registers per read; this is the size loggers are
+# known to answer over Bluetooth.
+TCP_MAX_BLOCK = 16
+# When the inverter does not answer a request, the logger says so only after
+# about 6 seconds, and answers nothing else until then.
+TCP_REPLY_TIMEOUT = 10.0
+DEFAULT_PORT = 502
 
 # Loggers named AP_ plus 10 digits advertise no service, only this manufacturer data.
 AP_MANUFACTURER_ID = 0x3030

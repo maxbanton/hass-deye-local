@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from custom_components.deye_local.const import MAX_BLOCK
+from custom_components.deye_local.modbus import plan_blocks
 from custom_components.deye_local.models import (
     FAMILIES,
     SINGLE_PHASE,
@@ -17,7 +18,6 @@ from custom_components.deye_local.models import (
     family_for,
     has_string,
 )
-from custom_components.deye_local.protocol import plan_blocks
 
 from .snapshot import SNAPSHOT, SNAPSHOT_10K, SNAPSHOT_SG06
 

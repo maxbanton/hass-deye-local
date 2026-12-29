@@ -7,7 +7,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from custom_components.deye_local import protocol
+from custom_components.deye_local import modbus, protocol
+from custom_components.deye_local.ble import BluetoothTransport
 from custom_components.deye_local.const import (
     COMMAND_CHAR,
     FEE7_NOTIFY_CHAR,
@@ -22,11 +23,7 @@ from custom_components.deye_local.models import (
     THREE_PHASE,
     battery_serial_block,
 )
-from custom_components.deye_local.transport import (
-    DeyeTransport,
-    RegisterUnavailable,
-    TransportError,
-)
+from custom_components.deye_local.transport import RegisterUnavailable, TransportError
 
 from .common import service_info
 
@@ -156,7 +153,7 @@ def logger(request):
         return fake
 
     with patch(
-        "custom_components.deye_local.transport.establish_connection",
+        "custom_components.deye_local.ble.establish_connection",
         connect,
     ):
         yield fake
@@ -164,7 +161,7 @@ def logger(request):
 
 @pytest.fixture
 def transport():
-    return DeyeTransport(service_info().device)
+    return BluetoothTransport(service_info().device)
 
 
 async def test_handshake_without_line_ending(logger, transport) -> None:
@@ -197,7 +194,7 @@ async def test_commands_use_the_write_mode_the_logger_offers(
     async def connect(*args, **kwargs):
         return fake
 
-    with patch("custom_components.deye_local.transport.establish_connection", connect):
+    with patch("custom_components.deye_local.ble.establish_connection", connect):
         await transport.async_connect()
         assert await transport.async_read(0, 1) == [3]
         await transport.async_disconnect()
@@ -235,7 +232,7 @@ async def test_silence_times_out_and_the_next_command_recovers(logger, transport
     await transport.async_connect()
     logger.silent = True
     with (
-        patch("custom_components.deye_local.transport.REPLY_TIMEOUT", 0.05),
+        patch("custom_components.deye_local.ble.REPLY_TIMEOUT", 0.05),
         pytest.raises(TransportError, match="no complete reply"),
     ):
         await transport.async_read(0x0000, 1)
@@ -255,7 +252,7 @@ async def test_concurrent_reads_are_serialised(logger, transport) -> None:
 async def test_failed_handshake_closes_the_session(logger, transport) -> None:
     logger.silent = True
     with (
-        patch("custom_components.deye_local.transport.REPLY_TIMEOUT", 0.05),
+        patch("custom_components.deye_local.ble.REPLY_TIMEOUT", 0.05),
         pytest.raises(TransportError),
     ):
         await transport.async_connect()
@@ -294,8 +291,8 @@ async def test_repeated_replies_never_land_in_another_read(logger, transport) ->
     for family in (SINGLE_PHASE, THREE_PHASE):
         blocks = [
             *(battery_serial_block(i) for i in range(MAX_BATTERIES)),
-            *protocol.plan_blocks(family.setting_registers, MAX_BLOCK),
-            *protocol.plan_blocks(family.registers, MAX_BLOCK),
+            *modbus.plan_blocks(family.setting_registers, MAX_BLOCK),
+            *modbus.plan_blocks(family.registers, MAX_BLOCK),
             (0x0010, 1),
             (0x0020, 1),
         ]
@@ -354,7 +351,7 @@ async def test_close_while_connecting_releases_the_logger(transport) -> None:
         await asyncio.sleep(0.05)
         return fake
 
-    with patch("custom_components.deye_local.transport.establish_connection", slow_connect):
+    with patch("custom_components.deye_local.ble.establish_connection", slow_connect):
         connecting = asyncio.create_task(transport.async_connect())
         await started.wait()
         await transport.async_close()
@@ -371,7 +368,7 @@ async def test_cancelled_open_releases_the_logger(transport) -> None:
     async def connect(*args, **kwargs):
         return fake
 
-    with patch("custom_components.deye_local.transport.establish_connection", connect):
+    with patch("custom_components.deye_local.ble.establish_connection", connect):
         task = asyncio.create_task(transport.async_connect())
         await asyncio.sleep(0.01)
         task.cancel()
@@ -388,7 +385,7 @@ async def test_hung_write_times_out(logger, transport) -> None:
 
     logger.write_gatt_char = hang
     with (
-        patch("custom_components.deye_local.transport.REPLY_TIMEOUT", 0.05),
+        patch("custom_components.deye_local.ble.REPLY_TIMEOUT", 0.05),
         pytest.raises(TransportError, match="no complete reply"),
     ):
         await transport.async_read(0x0000, 1)
@@ -429,7 +426,7 @@ async def test_failed_connection_is_reported(transport) -> None:
         raise OSError("adapter busy")
 
     with (
-        patch("custom_components.deye_local.transport.establish_connection", refuse),
+        patch("custom_components.deye_local.ble.establish_connection", refuse),
         pytest.raises(TransportError, match="could not open"),
     ):
         await transport.async_connect()
@@ -439,8 +436,8 @@ async def test_garbled_reply_is_a_transport_error(logger, transport) -> None:
     await transport.async_connect()
     with (
         patch(
-            "custom_components.deye_local.transport.protocol.parse_read",
-            side_effect=protocol.ProtocolError("reply failed its CRC check"),
+            "custom_components.deye_local.ble.protocol.parse_read",
+            side_effect=modbus.ProtocolError("reply failed its CRC check"),
         ),
         pytest.raises(TransportError, match="CRC"),
     ):
@@ -456,8 +453,8 @@ async def test_write_with_a_bad_echo_fails(logger, transport) -> None:
     await transport.async_connect()
     with (
         patch(
-            "custom_components.deye_local.transport.protocol.parse_write",
-            side_effect=protocol.ProtocolError("echo mismatch"),
+            "custom_components.deye_local.ble.protocol.parse_write",
+            side_effect=modbus.ProtocolError("echo mismatch"),
         ),
         pytest.raises(TransportError, match="echo mismatch"),
     ):
@@ -528,7 +525,7 @@ async def test_unsupported_gatt_layout(
 
     with (
         patch(
-            "custom_components.deye_local.transport.establish_connection",
+            "custom_components.deye_local.ble.establish_connection",
             connect,
         ),
         pytest.raises(
@@ -548,7 +545,7 @@ async def _connect_to(transport, fake) -> None:
     async def connect(*args, **kwargs):
         return fake
 
-    with patch("custom_components.deye_local.transport.establish_connection", connect):
+    with patch("custom_components.deye_local.ble.establish_connection", connect):
         await transport.async_connect()
 
 
@@ -612,7 +609,7 @@ async def test_0922_characteristics_in_another_service(
         return fake
 
     with patch(
-        "custom_components.deye_local.transport.establish_connection",
+        "custom_components.deye_local.ble.establish_connection",
         connect,
     ):
         await transport.async_connect()
@@ -635,7 +632,7 @@ async def test_reconnect_resolves_fresh_characteristics(
         return next(clients)
 
     with patch(
-        "custom_components.deye_local.transport.establish_connection",
+        "custom_components.deye_local.ble.establish_connection",
         connect,
     ):
         await transport.async_connect()

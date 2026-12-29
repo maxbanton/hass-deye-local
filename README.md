@@ -8,8 +8,8 @@
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5.svg)](https://www.home-assistant.io)
 
 Home Assistant integration for Deye hybrid inverters that reads and controls the
-inverter locally over Bluetooth, through the WiBLE data logger that is already plugged
-into it. No cloud, no internet, no extra wiring.
+inverter locally over Bluetooth or Modbus TCP, through the data logger that is already
+plugged into it. No cloud, no internet, no extra wiring.
 
 > [!WARNING]
 > This is an unofficial integration built on a protocol Deye does not document
@@ -22,23 +22,23 @@ into it. No cloud, no internet, no extra wiring.
 ## Why this exists
 
 Newer Deye data loggers (the WiBLE generation, firmware `DYDA_WiBLE_*`) close
-their local Modbus ports: `8899` and `502` are shut, so the Solarman-based
+their local Modbus ports by default: `8899` and `502` are shut, so the Solarman-based
 integrations cannot connect, and there is no firmware rollback. That leaves the
 Deye Cloud (data 3 to 5 minutes late, quota-limited) or extra hardware wired to
 the inverter's RS485 port.
 
-The logger does keep one local door open: its Bluetooth link, which the Deye app
-uses for commissioning. Over that link the logger forwards Modbus requests to the
-inverter and returns the answers. This integration uses exactly that, so any
-inverter with a WiBLE logger can be read in Home Assistant with nothing more
-than a Bluetooth adapter or an ESPHome Bluetooth proxy in range.
+The logger does have two local doors. One is its Bluetooth link, which the Deye app
+uses for commissioning. The other is Modbus TCP over your network, which newer
+logger firmware lets you turn on. Through both, the logger forwards Modbus
+requests to the inverter and returns the answers, and this integration can use
+either.
 
 ## What it gives you
 
 - Near real-time data. The logger answers from a cache the inverter refreshes
-  every few seconds. Values update every 30 seconds by default, or every 10
-  seconds with the connection kept open, compared with 3 to 5 minutes through
-  the cloud.
+  every few seconds. By default values update every 10 seconds over Modbus TCP
+  and every 30 seconds over Bluetooth (10 with the connection kept open),
+  compared with 3 to 5 minutes through the cloud.
 - Works without the internet. Useful exactly when the grid or the connection
   is down.
 - Inverter state, alarms and fault codes. A fault such as `F13` (working mode
@@ -59,9 +59,21 @@ than a Bluetooth adapter or an ESPHome Bluetooth proxy in range.
 
 ## What you need
 
-The logger has to be within Bluetooth range of Home Assistant. Pick one:
+Pick how Home Assistant reaches the logger. The entities, settings and cards are the
+same either way, and you can [switch later](#changing-the-connection). Open the part you
+need below the table.
 
-### Option A: a USB Bluetooth adapter
+| | Bluetooth | Modbus TCP |
+|---|---|---|
+| Hardware | Bluetooth adapter or ESP32 near the inverter | None, the logger has to be on your network |
+| Logger setup | None | Turn it on in the logger's web page |
+| Logger firmware | Any | `DYDA_WiBLE_1.7.1` or newer |
+| Access | One connection at a time | Open to every device on your network, no password |
+
+<details>
+<summary><b>Bluetooth</b>: adapter or ESP32 proxy, and what it means for the Deye app and cloud</summary>
+
+#### A USB adapter
 
 Plug an adapter from the list of known working adapters in Home Assistant's
 [Bluetooth documentation](https://www.home-assistant.io/integrations/bluetooth/)
@@ -74,7 +86,7 @@ computer's metal case. Both drown out 2.4 GHz radios: in testing, an ESP32
 plugged straight into a small PC's USB port saw its Wi-Fi drop from -39 dBm to
 -88 dBm and lost the nearby access point entirely.
 
-### Option B: an ESP32 as an ESPHome Bluetooth proxy
+#### An ESP32 as an ESPHome proxy
 
 Any ESP32 (the ESP32-C3 and ESP32-C6 work well) flashed with ESPHome as a
 Bluetooth proxy, placed within a few metres of the inverter. It needs active
@@ -106,18 +118,61 @@ Passive scanning is enough here (it keeps the chip cooler); `bluetooth_proxy:
 active: true` is what allows Home Assistant to connect through the proxy. The
 proxy also needs decent Wi-Fi, so check its signal after placing it.
 
-### One connection at a time
+#### One connection at a time
 
 The logger accepts a single Bluetooth connection, and while that connection
 stays open it stops uploading inverter data to the Deye Cloud: the logger still
 shows as online, but the inverter and battery values in the cloud and the Deye
 app freeze until the connection closes. That is why the integration connects for
-each poll and releases the logger in between by default (see [Options](#options)).
+each poll and releases the logger in between by default.
 
 The Deye app's local Bluetooth mode needs the logger to itself. When you need it
 on site, disable the Deye Local entry (**Settings > Devices & services > Deye
 Local**, three-dot menu, **Disable**), which releases the logger, and enable it
 again afterwards.
+
+#### Keeping the connection open
+
+Connecting is the slowest and least reliable part of a Bluetooth exchange, which is why
+the default poll interval is 30 seconds.
+
+Turn **Keep the Bluetooth connection open** on if you do not use the Deye Cloud
+or the Deye app away from home. Polls then skip the reconnect and take about 2
+to 4 seconds, depending on how many battery modules there are, and since the
+logger's cache refreshes every few seconds, 10 seconds becomes a useful
+interval. The inverter and battery values in the Deye Cloud stop updating for as
+long as the connection stays open.
+
+</details>
+
+<details>
+<summary><b>Modbus TCP</b>: how to turn it on in the logger</summary>
+
+**Modbus TCP has no password.** Once it is on, any device on your network can read
+the inverter and change its settings. Never forward the port to the internet, and
+keep devices you do not trust on a separate network.
+
+#### Turn it on in the logger
+
+This needs logger firmware `DYDA_WiBLE_1.7.1` or newer. It is tested on 1.7.2; 1.7.1 is
+reported to have the same setting.
+
+1. Open the logger's IP address in a browser and log in. Your router lists the
+   address among the connected devices. The page shows the firmware version.
+2. Go to **Network Settings**. Under **Link2**, select **Enable** and set the
+   protocol to **Modbus Tcp**, the mode to **Setting** and the port to **502**. Leave
+   **Link1** as it is: that is the connection to the Deye Cloud.
+3. Click **Confirm**. The logger restarts, which takes about a minute. Log in again:
+   under **Link Status**, **Link2:ModbusTcp** should be **Connected**.
+4. Give the logger a fixed IP address in your router, so Home Assistant keeps
+   finding it.
+
+![Network Settings page of the logger with Modbus TCP enabled on Link2](https://raw.githubusercontent.com/maxbanton/hass-deye-local/main/docs/modbus-tcp.png)
+
+Firmware 1.6 has no Link2 setting. Ask Deye support to update the logger remotely:
+give them its serial number and firmware version, and say you need Modbus TCP.
+
+</details>
 
 ## Supported inverters
 
@@ -151,14 +206,23 @@ Or search in HACS:
 
 1. In HACS, search for **Deye Local**.
 2. Install it and restart Home Assistant.
-3. Once the logger is in range of your adapter or proxy, Home Assistant shows it
-   under **Settings > Devices & services** as discovered. Click **Add**.
-   You can also add it manually: **Add integration > Deye Local**, then pick the
-   logger from the list.
+3. Go to **Settings > Devices & services > Add integration > Deye Local** and
+   choose the connection:
+   - **Bluetooth**: pick the logger from the list. A logger in range also shows
+     up as discovered on its own; click **Add** there.
+   - **Modbus TCP over the network**: enter the logger's IP address. The port is
+     502 unless you changed it.
 
-Setup asks before connecting, then connects once, reads the inverter's family
-and serial number, and shows them for confirmation. There are no credentials:
-the logger's Bluetooth link needs no pairing.
+Setup connects once, reads the inverter's family and serial number, and shows them
+for confirmation. There are no credentials, and Bluetooth needs no pairing.
+
+## Changing the connection
+
+To switch between Bluetooth and Modbus TCP, or to enter a new IP address, open
+**Settings > Devices & services > Deye Local** and choose **Reconfigure** in the
+entry's three-dot menu. The entities keep their names, settings and history. An
+inverter can have one entry only, so do not add it a second time. If a logger set up
+over Modbus TCP still shows up as discovered over Bluetooth, choose **Ignore** there.
 
 ## Options
 
@@ -166,22 +230,27 @@ Under **Settings > Devices & services > Deye Local > Configure**:
 
 | Option | Default | Range |
 |--------|---------|-------|
-| Poll interval | 30 s | 10 to 300 s |
-| Keep the Bluetooth connection open | Off | On or off |
+| Poll interval | 30 s over Bluetooth, 10 s over Modbus TCP | 10 to 300 s |
+| Keep the Bluetooth connection open (Bluetooth only) | Off | On or off |
 
-By default the integration connects for each poll, reads every mapped register
-in small blocks and disconnects again, so the logger keeps uploading to the Deye
-Cloud. Connecting is the slowest and least reliable part of a Bluetooth
-exchange, which is why the default interval is 30 seconds; an occasional poll
-that fails to connect is retried on the next one, and the last values are kept
-in the meantime.
+For each poll the integration connects, reads every mapped register in small blocks and
+disconnects again. A poll that fails is retried on the next one, and the last values
+are kept in the meantime.
 
-Turn **Keep the Bluetooth connection open** on if you do not use the Deye Cloud
-or the Deye app away from home. Polls then skip the reconnect and take about 2
-to 4 seconds, depending on how many battery modules there are, and since the
-logger's cache refreshes every few seconds, 10 seconds becomes a useful
-interval. The inverter and battery values in the Deye Cloud stop updating for as
-long as the connection stays open.
+### Choosing the poll interval
+
+The inverter refreshes its values every 3 to 4 seconds, so even at 10 seconds every
+poll brings new data.
+
+- **Modbus TCP, 10 seconds by default.** Connecting is instant and a poll takes 1 to 2
+  seconds.
+- **Bluetooth, 30 seconds by default.** Connecting is slow, so a poll takes about 5
+  seconds and needs the logger's only connection for that time. With the connection
+  kept open, 10 seconds works well too, but first read what that does to the Deye Cloud
+  in the Bluetooth part of [What you need](#what-you-need).
+
+A short interval helps automations and live power cards. For energy totals 60 seconds or
+more is enough, and it keeps the database smaller.
 
 ## Devices and entities
 
@@ -199,7 +268,7 @@ Deye Single phase hybrid        inverter, grid, load, PV, battery totals, BMS
   inverter and load power; PV power per string; inverter temperatures; battery,
   grid, load and PV energy counters; the BMS values and the charge and
   discharge limits it asks for; whether the grid relay is closed; the rated
-  power; signal strength of the Bluetooth link. Single phase hybrids add the
+  power; over Bluetooth, the signal strength of the link. Single phase hybrids add the
   power at the inverter's grid port, which differs from grid power only when
   some loads are wired between the external CT or meter and the inverter.
   Three phase hybrids add per-phase readings: inverter voltage,
@@ -435,8 +504,8 @@ If your inverter is experimental or not mapped yet:
 
 1. Open the device under **Settings > Devices & services > Deye Local** and
    choose **Download diagnostics**. The file includes a dump of the inverter's
-   data registers, read over the same Bluetooth link. Serial numbers and
-   Bluetooth addresses are removed from it, so it is safe to attach publicly.
+   data registers. Serial numbers and the logger's address are removed from it, so
+   it is safe to attach publicly.
 2. Note a few values the inverter or the Deye app shows at the same moment
    (battery SOC, battery voltage, grid voltage, today's energy).
 3. Open an [Inverter support issue](https://github.com/maxbanton/hass-deye-local/issues/new?template=inverter_support.yml) with both.
@@ -444,8 +513,8 @@ If your inverter is experimental or not mapped yet:
 ## Relation to Deye Cloud
 
 [Deye Cloud](https://github.com/maxbanton/hass-deye-cloud) reads the same
-inverter through Deye's official cloud API. The two run side by side as long as
-Deye Local releases the logger between polls (the default): the logger serves
+inverter through Deye's official cloud API. Over Bluetooth the two run side by side as
+long as Deye Local releases the logger between polls (the default): the logger serves
 this integration over Bluetooth and keeps uploading to the cloud over Wi-Fi.
 With the connection kept open, the cloud's inverter values stop updating. The cloud remains useful for access away from
 home, for station-level figures the cloud computes, and for daily totals that
@@ -471,15 +540,17 @@ either project.
 ## Removing the integration
 
 1. Go to **Settings > Devices & services**, open **Deye Local**, and use the
-   three-dot menu on the entry to **Delete** it. That releases the logger's
-   Bluetooth connection and removes the device and its entities.
+   three-dot menu on the entry to **Delete** it. That releases the logger and
+   removes the device and its entities. If you turned on Modbus TCP only for this,
+   turn Link2 off again in the logger's web page.
 2. In HACS, open **Deye Local** and choose **Remove** to delete the files.
 3. Restart Home Assistant.
 
 ## Requirements
 
 - A Deye inverter with a WiBLE data logger.
-- A Bluetooth adapter or ESPHome Bluetooth proxy within range of the logger.
+- A Bluetooth adapter or ESPHome Bluetooth proxy within range of the logger, or
+  Modbus TCP turned on in the logger.
 - Home Assistant 2025.3 or newer.
 
 ## Disclaimer

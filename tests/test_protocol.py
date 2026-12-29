@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.deye_local import protocol
-from custom_components.deye_local.protocol import ProtocolError
+from custom_components.deye_local import modbus, protocol
+from custom_components.deye_local.modbus import ProtocolError
 
 from .snapshot import SERIAL_WORDS
 
@@ -71,12 +71,12 @@ def test_parse_handshake_rejects_garbage():
 
 
 def test_plan_blocks_merges_small_gaps_and_caps_length():
-    assert protocol.plan_blocks({1, 2, 3, 6, 20}, 16) == [(1, 6), (20, 1)]
-    assert protocol.plan_blocks(range(40), 16) == [(0, 16), (16, 16), (32, 8)]
+    assert modbus.plan_blocks({1, 2, 3, 6, 20}, 16) == [(1, 6), (20, 1)]
+    assert modbus.plan_blocks(range(40), 16) == [(0, 16), (16, 16), (32, 8)]
 
 
 def test_decode_ascii_serial():
-    assert protocol.decode_ascii(SERIAL_WORDS) == "2600000001"
+    assert modbus.decode_ascii(SERIAL_WORDS) == "2600000001"
 
 
 def test_write_frame_matches_a_known_request():
@@ -107,14 +107,14 @@ def test_parse_write_accepts_the_echo():
 
 
 def test_parse_write_rejects_a_different_address():
-    with pytest.raises(protocol.ProtocolError):
+    with pytest.raises(modbus.ProtocolError):
         protocol.parse_write(_write_reply(bytes.fromhex("011000D30001")), 0x00D2, 1)
 
 
 def test_parse_write_reports_modbus_exceptions():
     reply = _write_reply(bytes.fromhex("019003"))
     assert protocol.write_complete(reply, 0x00D2, 1)
-    with pytest.raises(protocol.ExceptionReply):
+    with pytest.raises(modbus.ExceptionReply):
         protocol.parse_write(reply, 0x00D2, 1)
 
 

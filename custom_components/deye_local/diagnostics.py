@@ -9,16 +9,16 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from homeassistant.components import bluetooth
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
-from homeassistant.const import CONF_ADDRESS
+from homeassistant.const import CONF_ADDRESS, CONF_HOST
 from homeassistant.core import HomeAssistant
 
 from . import DeyeLocalConfigEntry
+from .ble import BluetoothRoute
 from .const import CONF_SERIAL
 from .models import MAX_BATTERIES, REG_SERIAL, battery_serial_block, decode
 
-TO_REDACT = {CONF_ADDRESS, CONF_SERIAL}
+TO_REDACT = {CONF_ADDRESS, CONF_HOST, CONF_SERIAL}
 _MAC = re.compile(r"([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}")
 
 
@@ -34,6 +34,17 @@ def _name_shape(name: str) -> str:
     """The start of the name, which tells logger types apart; the rest is the serial."""
     prefix = "AP_" if name.startswith("AP_") else name[:1]
     return prefix.ljust(len(name), "*")
+
+
+def _describe_route(route: BluetoothRoute | None) -> dict[str, Any]:
+    if route is None:
+        return {}
+    route.refresh()
+    return {
+        "name": _name_shape(route.name) if route.name else None,
+        "rssi": route.rssi,
+        "source": _MAC.sub(REDACTED, route.source) if route.source else None,
+    }
 
 
 def _redact_dump(dump: dict[str, Any], hidden: set[int]) -> dict[str, Any]:
@@ -54,7 +65,6 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     coordinator = entry.runtime_data
     family = coordinator.family
-    info = bluetooth.async_last_service_info(hass, coordinator.address, connectable=True)
     hidden = _serial_registers()
 
     dump = await coordinator.async_dump()
@@ -69,13 +79,7 @@ async def async_get_config_entry_diagnostics(
             "name": family.name,
             "support": family.support.value,
         },
-        "logger": {
-            "name": _name_shape(info.name) if info and info.name else None,
-            "rssi": info.rssi if info else None,
-            "source": _MAC.sub(REDACTED, coordinator.source) if coordinator.source else None,
-            "handshake": coordinator.transport.logger_type,
-            "layout": coordinator.transport.layout,
-        },
+        "logger": {**_describe_route(coordinator.route), **coordinator.transport.describe()},
         "last_error": coordinator.last_error,
         "variants": sorted(coordinator.variants),
         # What the entities show, so a report can be checked against the

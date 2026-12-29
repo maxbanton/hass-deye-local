@@ -14,6 +14,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DeyeLocalConfigEntry
+from .ble import BluetoothRoute
+from .const import SIGNAL_STRENGTH
 from .coordinator import DeyeLocalCoordinator
 from .entity import (
     DeyeBatteryEntity,
@@ -48,7 +50,8 @@ async def async_setup_entry(
         for sensor in family.sensors
         if has_string(family, sensor, coordinator.data or {})
     ]
-    entities.append(SignalStrengthSensor(coordinator, "signal_strength"))
+    if coordinator.route is not None:
+        entities.append(SignalStrengthSensor(coordinator, coordinator.route))
     async_add_entities(entities)
 
     known: set[str] = set()
@@ -140,20 +143,24 @@ class BatteryModuleSensor(_RegisterValue, DeyeBatteryEntity, SensorEntity):
 class SignalStrengthSensor(DeyeLocalEntity, SensorEntity):
     """How strongly the adapter or proxy carrying the link hears the logger."""
 
-    _attr_translation_key = "signal_strength"
+    _attr_translation_key = SIGNAL_STRENGTH
     _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
     _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
+    def __init__(self, coordinator: DeyeLocalCoordinator, route: BluetoothRoute) -> None:
+        super().__init__(coordinator, SIGNAL_STRENGTH)
+        self._route = route
+
     @property
     def native_value(self) -> int | None:
-        return self.coordinator.rssi
+        return self._route.rssi
 
     @property
     def available(self) -> bool:
-        return self.coordinator.rssi is not None
+        return self._route.rssi is not None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        return {"source": self.coordinator.source}
+        return {"source": self._route.source}

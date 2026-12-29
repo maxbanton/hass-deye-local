@@ -54,7 +54,7 @@ def bluetooth_device(enable_bluetooth):
             return_value=info.device,
         ),
         patch(
-            "custom_components.deye_local.coordinator.bluetooth.async_last_service_info",
+            "custom_components.deye_local.ble.bluetooth.async_last_service_info",
             return_value=info,
         ),
     ):
@@ -64,7 +64,7 @@ def bluetooth_device(enable_bluetooth):
 @pytest.fixture(autouse=True)
 def fake_transport():
     FakeTransport.instances.clear()
-    with patch("custom_components.deye_local.coordinator.DeyeTransport", FakeTransport):
+    with patch("custom_components.deye_local.BluetoothTransport", FakeTransport):
         yield
 
 
@@ -412,7 +412,7 @@ async def test_failed_first_poll_releases_the_logger(hass: HomeAssistant) -> Non
             super().__init__(device, registers)
             self.fail = True
 
-    with patch("custom_components.deye_local.coordinator.DeyeTransport", Unreachable):
+    with patch("custom_components.deye_local.BluetoothTransport", Unreachable):
         entry = await _setup(hass)
     assert entry.state is ConfigEntryState.SETUP_RETRY
     assert transport().closed
@@ -429,12 +429,12 @@ async def test_advertisements_update_the_route(hass: HomeAssistant) -> None:
         callbacks.append(callback)
         return register(hass_, callback, matcher, mode)
 
-    with patch("custom_components.deye_local.bluetooth.async_register_callback", capture):
+    with patch("custom_components.deye_local.ble.bluetooth.async_register_callback", capture):
         entry = await _setup(hass)
     info = service_info()
     callbacks[0](info, BluetoothChange.ADVERTISEMENT)
     assert transport().device is info.device
-    assert entry.runtime_data.rssi == -60
+    assert entry.runtime_data.route.rssi == -60
 
 
 async def test_entry_from_a_newer_version_is_not_loaded(hass: HomeAssistant) -> None:
@@ -621,7 +621,7 @@ async def _setup_three_phase(hass: HomeAssistant, registers: dict[int, int]) -> 
             suggested_object_id=f"deye_three_phase_hybrid_{key}",
         )
     with patch(
-        "custom_components.deye_local.coordinator.DeyeTransport",
+        "custom_components.deye_local.BluetoothTransport",
         lambda device: FakeTransport(device, registers),
     ):
         return await _setup(hass, device_type=5)
@@ -693,7 +693,7 @@ async def test_dc_temperature_left_by_an_older_version(
 
     registers = SG05LP3_12K if device_type == 5 else None
     with patch(
-        "custom_components.deye_local.coordinator.DeyeTransport",
+        "custom_components.deye_local.BluetoothTransport",
         lambda device: FakeTransport(device, registers),
     ):
         await hass.config_entries.async_setup(entry.entry_id)

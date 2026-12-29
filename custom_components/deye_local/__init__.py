@@ -1,16 +1,10 @@
-"""The Deye Local integration: Deye inverters over the WiBLE logger's Bluetooth link."""
+"""The Deye Local integration: Deye inverters over Bluetooth or Modbus TCP."""
 
 from __future__ import annotations
 
 from homeassistant.components import bluetooth
-from homeassistant.components.bluetooth import (
-    BluetoothCallbackMatcher,
-    BluetoothChange,
-    BluetoothScanningMode,
-    BluetoothServiceInfoBleak,
-)
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_ADDRESS, Platform
+from homeassistant.const import CONF_ADDRESS, CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
@@ -19,6 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
+from .ble import BluetoothRoute, BluetoothTransport
 from .card import async_add_card_resource, async_remove_card_resource, async_serve_card
 from .const import (
     CONF_DEVICE_TYPE,
@@ -26,12 +21,16 @@ from .const import (
     CONF_SCAN_INTERVAL,
     DEFAULT_KEEP_CONNECTED,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_TCP_SCAN_INTERVAL,
     DOMAIN,
+    SIGNAL_STRENGTH,
 )
 from .coordinator import DeyeLocalCoordinator
 from .entity import async_register_device, inverter_device_fields, inverter_identifier
 from .models import Support, family_for
 from .services import async_setup_services
+from .tcp import TcpTransport
+from .transport import Transport
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -83,13 +82,20 @@ def _remove_retired_entities(hass: HomeAssistant, coordinator: DeyeLocalCoordina
     registry = er.async_get(hass)
     prefix = f"{inverter_identifier(coordinator)}_"
     retired = set(coordinator.family.retired)
+    if coordinator.route is None:
+        retired.add(SIGNAL_STRENGTH)
     for entity in er.async_entries_for_config_entry(registry, coordinator.config_entry.entry_id):
         if entity.unique_id.startswith(prefix) and entity.unique_id.removeprefix(prefix) in retired:
             registry.async_remove(entity.entity_id)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) -> bool:
-    await async_add_card_resource(hass)
+def _create_transport(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> tuple[Transport, BluetoothRoute | None]:
+    # An entry switched to Modbus TCP keeps its Bluetooth address.
+    if CONF_HOST in entry.data:
+        return TcpTransport(entry.data[CONF_HOST], entry.data[CONF_PORT]), None
+
     address = entry.data[CONF_ADDRESS]
     device = bluetooth.async_ble_device_from_address(hass, address, connectable=True)
     if device is None:
@@ -99,19 +105,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
             translation_placeholders={"address": address},
         )
 
+    transport = BluetoothTransport(device)
+    return transport, BluetoothRoute(hass, transport, address)
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) -> bool:
+    await async_add_card_resource(hass)
+    transport, route = _create_transport(hass, entry)
     family = family_for(entry.data[CONF_DEVICE_TYPE])
+    default_interval = DEFAULT_TCP_SCAN_INTERVAL if route is None else DEFAULT_SCAN_INTERVAL
     coordinator = DeyeLocalCoordinator(
         hass,
         entry,
-        device,
+        transport,
         family,
-        entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-        entry.options.get(CONF_KEEP_CONNECTED, DEFAULT_KEEP_CONNECTED),
+        entry.options.get(CONF_SCAN_INTERVAL, default_interval),
+        route is not None and entry.options.get(CONF_KEEP_CONNECTED, DEFAULT_KEEP_CONNECTED),
+        route,
     )
     try:
         await coordinator.async_config_entry_first_refresh()
     except BaseException:
-        await coordinator.transport.async_close()
+        await transport.async_close()
         raise
     entry.runtime_data = coordinator
     # Battery module devices hang off the inverter, so it has to exist first.
@@ -119,18 +134,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
         hass, entry, inverter_device_fields(coordinator), None
     )
 
-    @callback
-    def _seen(info: BluetoothServiceInfoBleak, _change: BluetoothChange) -> None:
-        coordinator.update_advertisement(info)
-
-    entry.async_on_unload(
-        bluetooth.async_register_callback(
-            hass,
-            _seen,
-            BluetoothCallbackMatcher(address=address, connectable=True),
-            BluetoothScanningMode.PASSIVE,
-        )
-    )
+    if route is not None:
+        entry.async_on_unload(route.async_follow())
 
     # Only a family without entities gets a repair issue: it explains the empty device.
     if family.support is not Support.UNSUPPORTED:
@@ -152,7 +157,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
     options = dict(entry.options)
 
     async def _async_reload(hass: HomeAssistant, entry: DeyeLocalConfigEntry) -> None:
-        # Detected units are saved to the entry data, which needs no reload.
+        # Detected units are saved to the entry data, which needs no reload, and
+        # the reconfigure flow reloads the entry itself.
         if entry.options != options:
             await hass.config_entries.async_reload(entry.entry_id)
 
