@@ -3,12 +3,6 @@
 from __future__ import annotations
 
 from homeassistant.components import bluetooth
-from homeassistant.components.bluetooth import (
-    BluetoothCallbackMatcher,
-    BluetoothChange,
-    BluetoothScanningMode,
-    BluetoothServiceInfoBleak,
-)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS, Platform
 from homeassistant.core import HomeAssistant, callback
@@ -19,6 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
+from .ble import BluetoothRoute, BluetoothTransport
 from .card import async_add_card_resource, async_remove_card_resource, async_serve_card
 from .const import (
     CONF_DEVICE_TYPE,
@@ -99,19 +94,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
             translation_placeholders={"address": address},
         )
 
+    transport = BluetoothTransport(device)
+    route = BluetoothRoute(hass, transport, address)
     family = family_for(entry.data[CONF_DEVICE_TYPE])
     coordinator = DeyeLocalCoordinator(
         hass,
         entry,
-        device,
+        transport,
         family,
         entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
         entry.options.get(CONF_KEEP_CONNECTED, DEFAULT_KEEP_CONNECTED),
+        route,
     )
     try:
         await coordinator.async_config_entry_first_refresh()
     except BaseException:
-        await coordinator.transport.async_close()
+        await transport.async_close()
         raise
     entry.runtime_data = coordinator
     # Battery module devices hang off the inverter, so it has to exist first.
@@ -119,18 +117,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
         hass, entry, inverter_device_fields(coordinator), None
     )
 
-    @callback
-    def _seen(info: BluetoothServiceInfoBleak, _change: BluetoothChange) -> None:
-        coordinator.update_advertisement(info)
-
-    entry.async_on_unload(
-        bluetooth.async_register_callback(
-            hass,
-            _seen,
-            BluetoothCallbackMatcher(address=address, connectable=True),
-            BluetoothScanningMode.PASSIVE,
-        )
-    )
+    entry.async_on_unload(route.async_follow())
 
     # Only a family without entities gets a repair issue: it explains the empty device.
     if family.support is not Support.UNSUPPORTED:

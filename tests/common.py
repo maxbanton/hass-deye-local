@@ -6,8 +6,8 @@ from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
 from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 
-from custom_components.deye_local.const import SERVICE_UUID
-from custom_components.deye_local.transport import RegisterUnavailable, TransportError
+from custom_components.deye_local.const import MAX_BLOCK, SERVICE_UUID
+from custom_components.deye_local.transport import RegisterUnavailable, Transport, TransportError
 
 from .snapshot import BATTERIES, SETTINGS, SNAPSHOT
 
@@ -58,10 +58,12 @@ def service_info(
     )
 
 
-class FakeTransport:
+class FakeTransport(Transport):
     """Serves registers from a snapshot; unknown registers read as zero."""
 
     instances: list[FakeTransport] = []
+    connected = False
+    max_block = MAX_BLOCK
 
     def __init__(self, device, registers: dict[int, int] | None = None) -> None:
         self.device = device
@@ -121,6 +123,9 @@ class FakeTransport:
         if self.connected:
             self.disconnects += 1
         self.connected = False
+
+    def describe(self) -> dict:
+        return {"handshake": self.logger_type, "layout": self.layout}
 
     async def async_close(self) -> None:
         self.closed = True

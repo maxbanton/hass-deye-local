@@ -56,7 +56,7 @@ WRITE_VERIFY_DELAY = 2.0  # seconds
 # so one snapshot taken across a load step cannot flip them.
 UNIT_CHECK_POLLS = 3
 
-# The logger does not answer large reads.
+# The logger does not answer large reads over Bluetooth.
 MAX_BLOCK = 16
 
 # Loggers named AP_ plus 10 digits advertise no service, only this manufacturer data.

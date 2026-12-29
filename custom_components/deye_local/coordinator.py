@@ -9,26 +9,24 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
-from bleak.backends.device import BLEDevice
-from homeassistant.components import bluetooth
-from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .ble import BluetoothRoute
 from .const import (
     BATTERY_SCAN_INTERVAL,
     CONF_COARSE,
     CONF_VARIANTS,
     DOMAIN,
-    MAX_BLOCK,
     SETTINGS_INTERVAL,
     STALE_TIMEOUT,
     UNIT_CHECK_POLLS,
     WRITE_VERIFY_DELAY,
     WRITE_VERIFY_TIMEOUT,
 )
+from .modbus import decode_ascii, plan_blocks
 from .models import (
     IDENTITY_BLOCK,
     MAX_BATTERIES,
@@ -39,8 +37,7 @@ from .models import (
     battery_serial_block,
     with_control_value,
 )
-from .protocol import decode_ascii, plan_blocks
-from .transport import DeyeTransport, RegisterUnavailable, TransportError
+from .transport import RegisterUnavailable, Transport, TransportError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,10 +49,11 @@ class DeyeLocalCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self,
         hass: HomeAssistant,
         entry: ConfigEntry,
-        device: BLEDevice,
+        transport: Transport,
         family: Family,
         scan_interval: int,
         keep_connected: bool,
+        route: BluetoothRoute | None = None,
     ) -> None:
         super().__init__(
             hass,
@@ -64,12 +62,12 @@ class DeyeLocalCoordinator(DataUpdateCoordinator[dict[int, int]]):
             name=DOMAIN,
             update_interval=timedelta(seconds=scan_interval),
         )
-        self.address = device.address
         self.family = family
         self.keep_connected = keep_connected
-        self.transport = DeyeTransport(device)
-        self.blocks = plan_blocks(family.registers, MAX_BLOCK) or [IDENTITY_BLOCK]
-        self.settings_blocks = plan_blocks(family.setting_registers, MAX_BLOCK)
+        self.transport = transport
+        self.route = route
+        self.blocks = plan_blocks(family.registers, self.transport.max_block) or [IDENTITY_BLOCK]
+        self.settings_blocks = plan_blocks(family.setting_registers, self.transport.max_block)
         self._settings: dict[int, int] = {}
         self._last_settings_read: float | None = None
         self.inverter_device_id: str | None = None
@@ -84,19 +82,10 @@ class DeyeLocalCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self.last_error: str | None = None
         # One poll or diagnostics sweep at a time over the single session.
         self._session_lock = asyncio.Lock()
-        self.rssi: int | None = None
-        self.source: str | None = None
         stored = entry.data.get(CONF_VARIANTS, entry.data.get(CONF_COARSE, ()))
         self.variants = {variant for variant in Variant if variant in stored}
         # Reading group -> (latest verdict, polls in a row that gave it).
         self._unit_votes: dict[Variant, tuple[bool, int]] = {}
-
-    def update_advertisement(self, info: BluetoothServiceInfoBleak) -> None:
-        """Track the logger's latest advertisement: route and signal strength."""
-        self.transport.set_device(info.device)
-        self.rssi = info.rssi
-        scanner = bluetooth.async_scanner_by_source(self.hass, info.source)
-        self.source = scanner.name if scanner is not None else info.source
 
     async def async_shutdown(self) -> None:
         await super().async_shutdown()
@@ -107,9 +96,8 @@ class DeyeLocalCoordinator(DataUpdateCoordinator[dict[int, int]]):
         return max(STALE_TIMEOUT, 2 * interval)
 
     async def _async_update_data(self) -> dict[int, int]:
-        info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
-        if info is not None:
-            self.update_advertisement(info)
+        if self.route is not None:
+            self.route.refresh()
         async with self._session_lock:
             try:
                 await self.transport.async_connect()
@@ -216,7 +204,7 @@ class DeyeLocalCoordinator(DataUpdateCoordinator[dict[int, int]]):
             registers = set(self.family.registers)
             for index in slots.values():
                 registers.update(r for s in battery_sensors(index) for r in s.registers)
-            self.blocks = plan_blocks(registers, MAX_BLOCK)
+            self.blocks = plan_blocks(registers, self.transport.max_block)
 
     async def async_write_control(self, control: Control, value: int) -> None:
         """Write one control and confirm the inverter kept it.
@@ -275,7 +263,7 @@ class DeyeLocalCoordinator(DataUpdateCoordinator[dict[int, int]]):
         async with self._session_lock:
             try:
                 await self.transport.async_connect()
-                current = await self._async_read(plan_blocks(list(span), MAX_BLOCK))
+                current = await self._async_read(plan_blocks(list(span), self.transport.max_block))
                 targets = build(current)
                 changed = sorted(r for r, value in targets.items() if current[r] != value)
                 if changed:
@@ -338,7 +326,7 @@ class DeyeLocalCoordinator(DataUpdateCoordinator[dict[int, int]]):
                 await self.transport.async_write(inside[0], values(inside[0], inside[-1]))
 
     async def _async_read_back_span(self, span: range, targets: dict[int, int]) -> dict[int, int]:
-        blocks = plan_blocks(list(span), MAX_BLOCK)
+        blocks = plan_blocks(list(span), self.transport.max_block)
         deadline = time.monotonic() + WRITE_VERIFY_TIMEOUT
         while True:
             values = await self._async_read(blocks)
@@ -362,8 +350,8 @@ class DeyeLocalCoordinator(DataUpdateCoordinator[dict[int, int]]):
             try:
                 await self.transport.async_connect()
                 for first, last in DUMP_RANGES:
-                    for start in range(first, last, MAX_BLOCK):
-                        count = min(MAX_BLOCK, last - start)
+                    for start in range(first, last, self.transport.max_block):
+                        count = min(self.transport.max_block, last - start)
                         try:
                             dump[f"{start:04X}"] = await self.transport.async_read(start, count)
                         except RegisterUnavailable as err:

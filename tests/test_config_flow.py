@@ -167,7 +167,7 @@ async def test_identify_reads_the_model_and_serial_and_lets_go() -> None:
             self.registers.update(zip(range(3, 8), SERIAL_WORDS, strict=True))
 
     FakeTransport.instances.clear()
-    with patch("custom_components.deye_local.config_flow.DeyeTransport", Logger):
+    with patch("custom_components.deye_local.config_flow.BluetoothTransport", Logger):
         identity = await async_identify(service_info())
     assert identity.device_type == 3
     assert identity.serial == "2600000001"

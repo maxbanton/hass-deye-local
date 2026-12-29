@@ -18,6 +18,7 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
 
+from .ble import BluetoothTransport
 from .const import (
     AP_MANUFACTURER_DATA,
     AP_MANUFACTURER_ID,
@@ -32,9 +33,9 @@ from .const import (
     MIN_SCAN_INTERVAL,
     SERVICE_UUID,
 )
+from .modbus import decode_ascii
 from .models import IDENTITY_BLOCK, REG_DEVICE_TYPE, REG_SERIAL, Support, family_for
-from .protocol import decode_ascii
-from .transport import DeyeTransport, TransportError
+from .transport import TransportError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ class Identity:
 
 
 async def async_identify(info: BluetoothServiceInfoBleak) -> Identity:
-    transport = DeyeTransport(info.device)
+    transport = BluetoothTransport(info.device)
     try:
         await transport.async_connect()
         words = await transport.async_read(*IDENTITY_BLOCK)

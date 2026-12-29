@@ -5,7 +5,6 @@ The logger speaks ASCII over BLE:
 * ``AT+DTYPE`` is the handshake; the reply is ``+ok=<a>,<b>``.
 * ``AT+INVDATA=<n>,<hex>`` forwards a Modbus RTU frame of ``n`` bytes to the
   inverter; the reply is ``+ok=<hex>`` carrying the inverter's Modbus response.
-  Deye inverters accept settings only through "write multiple registers".
 
 Replies can arrive split over several notifications and without a line ending,
 so completeness is judged from the content rather than a terminator.
@@ -15,26 +14,21 @@ from __future__ import annotations
 
 import re
 
+from .modbus import (
+    READ_HOLDING,
+    SLAVE_ID,
+    WRITE_MULTIPLE,
+    ExceptionReply,
+    ProtocolError,
+    read_request,
+    register_values,
+    write_request,
+)
+
 HANDSHAKE = "AT+DTYPE"
-SLAVE_ID = 0x01
-READ_HOLDING = 0x03
-WRITE_MULTIPLE = 0x10
-ILLEGAL_DATA_ADDRESS = 0x02
 
 _OK = "+ok="
 _HANDSHAKE_RE = re.compile(r"\+ok=\d+,\d+")
-
-
-class ProtocolError(Exception):
-    """A reply could not be parsed or failed validation."""
-
-
-class ExceptionReply(ProtocolError):
-    """The inverter answered with a Modbus exception."""
-
-    def __init__(self, code: int) -> None:
-        super().__init__(f"inverter rejected the request (exception {code})")
-        self.code = code
 
 
 def crc16(data: bytes) -> int:
@@ -47,27 +41,19 @@ def crc16(data: bytes) -> int:
     return crc
 
 
-def read_frame(start: int, count: int) -> bytes:
-    """Modbus RTU 'read holding registers' request, CRC low byte first."""
-    if not 0 <= start <= 0xFFFF or not 1 <= count <= 125:
-        raise ValueError(f"invalid read {start:#06x}+{count}")
-    body = bytes([SLAVE_ID, READ_HOLDING, start >> 8, start & 0xFF, 0, count])
+def _rtu(request: bytes) -> bytes:
+    """Wrap a request for the serial line, CRC low byte first."""
+    body = bytes([SLAVE_ID]) + request
     crc = crc16(body)
     return body + bytes([crc & 0xFF, crc >> 8])
+
+
+def read_frame(start: int, count: int) -> bytes:
+    return _rtu(read_request(start, count))
 
 
 def write_frame(start: int, values: list[int]) -> bytes:
-    """Modbus RTU 'write multiple registers' request, CRC low byte first."""
-    count = len(values)
-    if not 0 <= start <= 0xFFFF or not 1 <= count <= 123:
-        raise ValueError(f"invalid write {start:#06x}+{count}")
-    if any(not 0 <= value <= 0xFFFF for value in values):
-        raise ValueError(f"register values out of range: {values}")
-    body = bytes(
-        [SLAVE_ID, WRITE_MULTIPLE, start >> 8, start & 0xFF, 0, count, 2 * count]
-    ) + b"".join(value.to_bytes(2, "big") for value in values)
-    crc = crc16(body)
-    return body + bytes([crc & 0xFF, crc >> 8])
+    return _rtu(write_request(start, values))
 
 
 def _command(frame: bytes) -> str:
@@ -152,42 +138,9 @@ def _checked(raw: bytes | None, buffer: str) -> bytes:
 
 
 def parse_read(buffer: str, count: int, rejection: bool = True) -> list[int]:
-    data = _checked(_find_read(buffer, count, rejection), buffer)[3:-2]
-    return [data[i] << 8 | data[i + 1] for i in range(0, len(data), 2)]
+    return register_values(_checked(_find_read(buffer, count, rejection), buffer)[3:-2])
 
 
 def parse_write(buffer: str, start: int, count: int) -> None:
     """Check that the inverter echoed the address and count it was asked to write."""
     _checked(_find_write(buffer, start, count), buffer)
-
-
-def plan_blocks(
-    addresses: set[int] | list[int], max_block: int, max_gap: int = 4
-) -> list[tuple[int, int]]:
-    """Group register addresses into as few reads as possible.
-
-    Neighbouring addresses are merged when the gap between them is small, and no
-    read is longer than ``max_block`` registers.
-    """
-    blocks: list[tuple[int, int]] = []
-    for address in sorted(set(addresses)):
-        if blocks:
-            start, count = blocks[-1]
-            end = start + count - 1
-            if address - end <= max_gap + 1 and address - start < max_block:
-                blocks[-1] = (start, address - start + 1)
-                continue
-        blocks.append((address, 1))
-    return blocks
-
-
-def decode_ascii(words: list[int], swapped: bool = False) -> str:
-    """Decode registers holding two ASCII characters each.
-
-    Battery modules store the low byte first, the inverter the high byte first.
-    """
-    chars = []
-    for word in words:
-        pair = (word & 0xFF, word >> 8) if swapped else (word >> 8, word & 0xFF)
-        chars.extend(pair)
-    return bytes(c for c in chars if 32 <= c < 127).decode("ascii").strip()
