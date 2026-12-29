@@ -59,6 +59,7 @@ class DeyeTransport:
         self._waiting = False
         self._closed = False
         self.logger_type: str | None = None
+        self.layout: str | None = None
 
     @property
     def connected(self) -> bool:
@@ -240,6 +241,7 @@ class DeyeTransport:
             command = service.get_characteristic(COMMAND_CHAR)
             notify = service.get_characteristic(NOTIFY_CHAR)
             if command is not None and notify is not None:
+                self.layout = "0922"
                 _LOGGER.debug("Using the 0922 GATT layout")
                 return command, notify
 
@@ -249,6 +251,7 @@ class DeyeTransport:
             command = service.get_characteristic(COMMAND_CHAR)
             notify = service.get_characteristic(FEE7_NOTIFY_CHAR)
             if command is not None and notify is not None:
+                self.layout = "FEE7"
                 _LOGGER.debug("Using the FEE7 GATT layout")
                 return command, notify
 

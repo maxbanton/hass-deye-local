@@ -30,6 +30,12 @@ def _serial_registers() -> set[int]:
     return registers
 
 
+def _name_shape(name: str) -> str:
+    """The start of the name, which tells logger types apart; the rest is the serial."""
+    prefix = "AP_" if name.startswith("AP_") else name[:1]
+    return prefix.ljust(len(name), "*")
+
+
 def _redact_dump(dump: dict[str, Any], hidden: set[int]) -> dict[str, Any]:
     redacted: dict[str, Any] = {}
     for key, values in dump.items():
@@ -64,10 +70,11 @@ async def async_get_config_entry_diagnostics(
             "support": family.support.value,
         },
         "logger": {
-            "name": REDACTED if info and info.name else None,
+            "name": _name_shape(info.name) if info and info.name else None,
             "rssi": info.rssi if info else None,
             "source": _MAC.sub(REDACTED, coordinator.source) if coordinator.source else None,
             "handshake": coordinator.transport.logger_type,
+            "layout": coordinator.transport.layout,
         },
         "last_error": coordinator.last_error,
         "variants": sorted(coordinator.variants),

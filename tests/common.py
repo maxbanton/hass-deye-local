@@ -82,6 +82,7 @@ class FakeTransport:
         # Longest write the logger answers; longer frames time out.
         self.max_write: int | None = None
         self.logger_type = "21511,21511"
+        self.layout = "0922"
         FakeTransport.instances.append(self)
 
     def set_device(self, device) -> None:

@@ -170,6 +170,9 @@ def transport():
 async def test_handshake_without_line_ending(logger, transport) -> None:
     await transport.async_connect()
     assert transport.logger_type == "21511,21511"
+    assert (
+        transport.layout == {SERVICE_UUID: "0922", FEE7_SERVICE_UUID: "FEE7"}[logger.service_uuid]
+    )
     char, data, response = logger.written[0]
     assert (char, data, response) == (COMMAND_CHAR, b"AT+DTYPE\n", True)
 

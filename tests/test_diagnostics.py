@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from custom_components.deye_local.diagnostics import _name_shape
+
 from .framework import PACKAGE
 from .test_init import _setup, bluetooth_device, fake_transport  # noqa: F401
 
@@ -32,6 +34,7 @@ async def test_diagnostics_include_a_register_dump(hass, hass_client) -> None:
     assert diagnostics["register_dump"]["0000"][0] == 3
     assert diagnostics["logger"]["handshake"] == "21511,21511"
     assert diagnostics["logger"]["source"] == "local"
+    assert diagnostics["logger"]["layout"] == "0922"
     assert diagnostics["variants"] == []
     assert diagnostics["values"]["battery_soc"] == 86
     assert diagnostics["values"]["inverter_power"] == -41
@@ -53,3 +56,11 @@ async def test_diagnostics_redact_identifiers(hass, hass_client) -> None:
         {"slot": 1, "serial": "**REDACTED**"},
         {"slot": 2, "serial": "**REDACTED**"},
     ]
+
+
+@pytest.mark.parametrize(
+    ("name", "shape"),
+    [("D20000000001", "D***********"), ("AP_3030303030", "AP_**********"), ("AP_", "AP_")],
+)
+def test_logger_name_keeps_only_its_start(name, shape) -> None:
+    assert _name_shape(name) == shape
