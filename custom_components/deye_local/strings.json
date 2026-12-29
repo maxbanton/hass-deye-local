@@ -39,7 +39,7 @@
       },
       "tcp": {
         "title": "Modbus TCP",
-        "description": "Modbus TCP is off on a new logger. It needs logger firmware DYDA_WiBLE_1.7.1 or newer. To turn it on, open the logger's IP address in a browser, go to Network Settings, enable Link2 with protocol Modbus Tcp, mode Setting and port 502, and click Confirm. The logger restarts and is ready after about a minute.\n\nModbus TCP has no password: once it is on, any device on your network can change the inverter's settings.",
+        "description": "Modbus TCP is off on a new logger. It needs logger firmware DYDA_WiBLE_1.7.1 or newer. To turn it on, open the logger's IP address in a browser, go to Network Settings, enable Link2 with protocol Modbus Tcp, mode Setting and port 502, and click Confirm. The logger restarts and is ready after about a minute.\n\nGive the logger a fixed IP address in your router, or Home Assistant loses it when the address changes.\n\nModbus TCP has no password: once it is on, any device on your network can change the inverter's settings.",
         "data": {
           "host": "IP address or host name",
           "port": "Port"

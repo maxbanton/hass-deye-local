@@ -154,7 +154,8 @@ keep devices you do not trust on a separate network.
 
 #### Turn it on in the logger
 
-This needs logger firmware `DYDA_WiBLE_1.7.1` or newer.
+This needs logger firmware `DYDA_WiBLE_1.7.1` or newer. It is tested on 1.7.2; 1.7.1 is
+reported to have the same setting.
 
 1. Open the logger's IP address in a browser and log in. Your router lists the
    address among the connected devices. The page shows the firmware version.
