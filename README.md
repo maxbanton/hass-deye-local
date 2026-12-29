@@ -126,7 +126,7 @@ picks the matching register map.
 
 | Family | Models | Status |
 |--------|--------|--------|
-| Single phase hybrid | `SUN-*K-SG0*LP1`, for example SUN-3.6K-SG03LP1-EU, SUN-6K-SG05LP1-EU, SUN-8K-SG01LP1-EU | Supported, verified on a SUN-6K-SG05LP1-EU-AM2-P, reported working on a SUN-10K-SG02LP1-EU-AM3 |
+| Single phase hybrid | `SUN-*K-SG0*LP1`, for example SUN-3.6K-SG03LP1-EU, SUN-6K-SG05LP1-EU, SUN-8K-SG01LP1-EU | Supported, verified on a SUN-6K-SG05LP1-EU-AM2-P, reported working on a SUN-10K-SG02LP1-EU-AM3 and a SUN-6K-SG06LP1-EU-BM2 |
 | Three phase hybrid, low voltage | `SUN-*K-SG0*LP3`, for example SUN-12K-SG04LP3-EU | Supported, reported working on a SUN-10K-SG05LP3-EU-SM2 and a SUN-10K-SG04LP3-EU |
 | Three phase hybrid, high voltage | `SUN-*K-SG0*HP3`, for example SUN-10K-SG01HP3-EU-AM2 | Experimental, read only |
 | String, micro, high voltage three phase, off grid | | Recognised, not mapped yet |
@@ -142,6 +142,18 @@ one, a diagnostics download helps (see below).
 **Recognised, not mapped yet** means setup still succeeds and the device shows
 its type and identity, so you can download the diagnostics and help add it (see
 below).
+
+## Supported data loggers
+
+The integration recognises the logger on its own. Its Bluetooth name tells which
+kind you have:
+
+| Bluetooth name | Logger | Reported working with |
+|----------------|--------|-----------------------|
+| `D` and 11 characters | Deye DL1000B (WiBLE) | SG02LP1, SG05LP1, SG04LP3 and SG05LP3 inverters |
+| `AP_` and 10 digits | Stick logger | SUN-10K-SG02LP1-EU-AM3-P, SUN-6K-SG06LP1-EU-BM2 |
+
+Some `AP_` loggers need version 0.7.1 or newer.
 
 ## Installation (HACS)
 
@@ -478,7 +490,7 @@ either project.
 
 ## Requirements
 
-- A Deye inverter with a WiBLE data logger.
+- A Deye inverter with a [supported data logger](#supported-data-loggers).
 - A Bluetooth adapter or ESPHome Bluetooth proxy within range of the logger.
 - Home Assistant 2025.3 or newer.
 

@@ -32,6 +32,13 @@ body:
     validations:
       required: true
   - type: input
+    id: logger
+    attributes:
+      label: Data logger
+      description: >
+        How its Bluetooth name starts (D or AP_) and the model on its label, if
+        there is one. Leave out the serial number.
+  - type: input
     id: version
     attributes:
       label: Integration version
@@ -49,7 +56,9 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics
-      description: Drag the downloaded .json file into this box.
+      description: >
+        Drag the downloaded .json file into this box. If setup fails there is no
+        entry to download it from: say so here and add the logs below.
       placeholder: Drop the diagnostics file here.
     validations:
       required: true
