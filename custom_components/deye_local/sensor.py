@@ -95,7 +95,7 @@ class _RegisterValue:
 
     @property
     def native_value(self) -> Any:
-        return decode(self.sensor, self.coordinator.data or {}, self.coordinator.coarse)
+        return decode(self.sensor, self.coordinator.data or {}, self.coordinator.variants)
 
     @property
     def available(self) -> bool:

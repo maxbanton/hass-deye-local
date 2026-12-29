@@ -20,13 +20,14 @@ from custom_components.deye_local.const import (
     CONF_KEEP_CONNECTED,
     CONF_SCAN_INTERVAL,
     CONF_SERIAL,
+    CONF_VARIANTS,
     DOMAIN,
 )
-from custom_components.deye_local.models import Coarse
+from custom_components.deye_local.models import Variant
 
 from .common import ADDRESS, FakeTransport, service_info
 from .framework import MockConfigEntry
-from .snapshot import BATTERIES, SNAPSHOT, SNAPSHOT_10K
+from .snapshot import BATTERIES, SNAPSHOT, SNAPSHOT_10K, SNAPSHOT_SG06
 from .three_phase_dumps import SG04LP3_10K_SOLAR_SELL_OFF, SG04LP3_10K_SOLAR_SELL_ON, SG05LP3_12K
 
 BATTERY_1 = "25000000E0000001"
@@ -480,7 +481,7 @@ async def test_coarse_units_are_detected_and_kept(hass: HomeAssistant) -> None:
             await coordinator.async_refresh()
         await hass.async_block_till_done()
         assert hass.states.get(GRID).state == "3850"
-        assert entry.data[CONF_COARSE] == ["battery_current", "power"]
+        assert entry.data[CONF_VARIANTS] == ["battery_current", "power"]
         # Saving the units does not reload the entry.
         assert entry.runtime_data is coordinator
 
@@ -488,6 +489,54 @@ async def test_coarse_units_are_detected_and_kept(hass: HomeAssistant) -> None:
         await hass.async_block_till_done()
     assert hass.states.get(GRID).state == "3850"
     assert hass.states.get("sensor.deye_single_phase_hybrid_pv3_power") is not None
+
+
+DC_TEMPERATURE = "sensor.deye_single_phase_hybrid_dc_temperature"
+
+
+def _sg06(self, device, registers=None):
+    _original_init(self, device, registers)
+    self.registers.update(SNAPSHOT_SG06)
+
+
+async def test_dc_temperature_without_the_offset(hass: HomeAssistant) -> None:
+    with patch.object(FakeTransport, "__init__", _sg06):
+        entry = await _setup(hass)
+        coordinator = entry.runtime_data
+        for _ in range(2):
+            await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(DC_TEMPERATURE).state == "49.5"
+        assert entry.data[CONF_VARIANTS] == ["dc_temperature"]
+        # Versions up to 0.7.1 fail to load a name they do not know from here.
+        assert CONF_COARSE not in entry.data
+
+        # Hot enough to be nearer AC temperature with the offset.
+        transport().registers[0x005A] = 950
+        for _ in range(4):
+            await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(DC_TEMPERATURE).state == "95.0"
+
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert hass.states.get(DC_TEMPERATURE).state == "49.5"
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ({CONF_COARSE: ["power"]}, {Variant.POWER}),
+        ({CONF_COARSE: ["power"], CONF_VARIANTS: []}, set()),
+        ({CONF_VARIANTS: ["dc_temperature", "from_a_newer_version"]}, {Variant.DC_TEMPERATURE}),
+    ],
+)
+async def test_stored_variants_from_other_versions(hass: HomeAssistant, stored, expected) -> None:
+    entry = await _setup(hass)
+    hass.config_entries.async_update_entry(entry, data={**entry.data, **stored})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.variants == expected
 
 
 async def test_units_change_only_after_agreeing_polls(hass: HomeAssistant) -> None:
@@ -501,16 +550,16 @@ async def test_units_change_only_after_agreeing_polls(hass: HomeAssistant) -> No
     await coordinator.async_refresh()
     fake.registers.update(SNAPSHOT_10K)
     await coordinator.async_refresh()
-    assert coordinator.coarse == {Coarse.BATTERY_CURRENT}
+    assert coordinator.variants == {Variant.BATTERY_CURRENT}
     for _ in range(2):
         await coordinator.async_refresh()
-    assert coordinator.coarse == {Coarse.BATTERY_CURRENT, Coarse.POWER}
+    assert coordinator.variants == {Variant.BATTERY_CURRENT, Variant.POWER}
 
     for _ in range(3):
         fake.registers.update({0x00A9: 300, 0x00AF: 1500, 0x00B2: 1800})
         await coordinator.async_refresh()
-    assert coordinator.coarse == {Coarse.BATTERY_CURRENT}
-    assert entry.data[CONF_COARSE] == ["battery_current"]
+    assert coordinator.variants == {Variant.BATTERY_CURRENT}
+    assert entry.data[CONF_VARIANTS] == ["battery_current"]
 
 
 async def test_pv3_is_left_out_on_two_string_units(hass: HomeAssistant) -> None:

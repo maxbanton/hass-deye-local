@@ -50,15 +50,18 @@ class Kind(StrEnum):
     HEX = "hex"
 
 
-class Coarse(StrEnum):
-    """Readings some units report ten times coarser than Deye's protocol documents.
+class Variant(StrEnum):
+    """Readings some units report differently from Deye's protocol documents.
 
     No register tells which units do, so the coordinator works it out from the
     readings themselves (see ``Family.unit_checks``).
     """
 
+    # Ten times coarser.
     POWER = "power"
     BATTERY_CURRENT = "battery_current"
+    # Without the offset.
+    DC_TEMPERATURE = "dc_temperature"
 
 
 DEVICE_STATES = ["standby", "self_test", "normal", "alarm", "fault"]
@@ -97,7 +100,7 @@ class RegisterSensor:
     precision: int | None = None
     enabled: bool = True
     diagnostic: bool = False
-    coarse: Coarse | None = None
+    variant: Variant | None = None
     # PV string the sensor belongs to, when the unit may not have it.
     string: int | None = None
     # Fixed values, read with the settings instead of on every poll.
@@ -166,9 +169,9 @@ class Family:
     retired: tuple[str, ...] = field(default=())
     # Holds the MPPT count in bits 8-11.
     mppt_register: int | None = None
-    # Each check returns True for coarse units, False for documented ones and
+    # Each check returns True for the variant, False for documented units and
     # None when the readings cannot tell.
-    unit_checks: tuple[tuple[Coarse, Callable[[dict[int, int]], bool | None]], ...] = field(
+    unit_checks: tuple[tuple[Variant, Callable[[dict[int, int]], bool | None]], ...] = field(
         default=()
     )
 
@@ -198,8 +201,13 @@ def _bits(value: int) -> list[int]:
     return [bit for bit in range(value.bit_length()) if value >> bit & 1]
 
 
-def decode(sensor: RegisterSensor, regs: dict[int, int], coarse: Collection[Coarse] = ()) -> Any:
-    scale = sensor.scale * 10 if sensor.coarse in coarse else sensor.scale
+def decode(sensor: RegisterSensor, regs: dict[int, int], variants: Collection[Variant] = ()) -> Any:
+    scale, offset = sensor.scale, sensor.offset
+    if sensor.variant in variants:
+        if sensor.variant is Variant.DC_TEMPERATURE:
+            offset = 0
+        else:
+            scale *= 10
     try:
         raw = _words(regs, sensor.registers)
     except KeyError:
@@ -228,7 +236,7 @@ def decode(sensor: RegisterSensor, regs: dict[int, int], coarse: Collection[Coar
                 f"20{a >> 8:02d}-{a & 0xFF:02d}-{b >> 8:02d} "
                 f"{b & 0xFF:02d}:{c >> 8:02d}:{c & 0xFF:02d}"
             )
-    value = (raw - sensor.offset) * scale
+    value = (raw - offset) * scale
     if sensor.precision is not None:
         return round(value, sensor.precision)
     return value
@@ -342,6 +350,9 @@ def amps(key, name, reg, scale=0.01, kind=Kind.S16, **kw) -> RegisterSensor:
     )
 
 
+TEMPERATURE_OFFSET = 1000
+
+
 def temperature(key, name, reg, **kw) -> RegisterSensor:
     return RegisterSensor(
         key=key,
@@ -349,7 +360,7 @@ def temperature(key, name, reg, **kw) -> RegisterSensor:
         registers=(reg,),
         kind=Kind.S16,
         scale=0.1,
-        offset=1000,
+        offset=TEMPERATURE_OFFSET,
         unit=DEG,
         device_class=T,
         precision=1,
@@ -731,6 +742,30 @@ def _single_phase_battery_current_coarse(regs: dict[int, int]) -> bool | None:
     return None
 
 
+# A SUN-6K-SG06LP1-EU-BM2 reports DC temperature without the offset and every
+# other temperature with it.
+SINGLE_PHASE_DC_TEMPERATURE = 0x005A
+SINGLE_PHASE_AC_TEMPERATURE = 0x005B
+# The two decodings are 100 °C apart, so at most one is this close.
+MAX_DC_AC_GAP = 400  # 0.1 °C
+
+
+def _single_phase_dc_temperature_bare(regs: dict[int, int]) -> bool | None:
+    """DC temperature against AC temperature, which always has the offset."""
+    dc = regs.get(SINGLE_PHASE_DC_TEMPERATURE)
+    ac = regs.get(SINGLE_PHASE_AC_TEMPERATURE)
+    # Zero is an empty register, and would pass for 0 °C.
+    if not dc or not ac:
+        return None
+    dc = _s16(dc)
+    ac -= TEMPERATURE_OFFSET
+    if abs(dc - ac) <= MAX_DC_AC_GAP:
+        return True
+    if abs(dc - TEMPERATURE_OFFSET - ac) <= MAX_DC_AC_GAP:
+        return False
+    return None
+
+
 # SUN-*K-SG0*LP1
 SINGLE_PHASE = Family(
     key="single_phase_hybrid",
@@ -751,12 +786,12 @@ SINGLE_PHASE = Family(
             device_class=SensorDeviceClass.BATTERY,
         ),
         volts("battery_voltage", "Battery voltage", 0x00B7, scale=0.01),
-        amps("battery_current", "Battery current", 0x00BF, coarse=Coarse.BATTERY_CURRENT),
+        amps("battery_current", "Battery current", 0x00BF, variant=Variant.BATTERY_CURRENT),
         power("battery_power", "Battery power", 0x00BE),
         temperature("battery_temperature", "Battery temperature", 0x00B6),
         volts("grid_voltage", "Grid voltage", 0x0096),
         hertz("grid_frequency", "Grid frequency", 0x004F),
-        power("grid_power", "Grid power", 0x00A9, coarse=Coarse.POWER),
+        power("grid_power", "Grid power", 0x00A9, variant=Variant.POWER),
         # Physical inverter grid port power, distinct from the external CT
         # measurement at the grid connection point.
         # Positive when importing, negative when exporting from the inverter.
@@ -765,14 +800,16 @@ SINGLE_PHASE = Family(
             "Inverter grid port power",
             0x00A7,
             enabled=False,
-            coarse=Coarse.POWER,
+            variant=Variant.POWER,
         ),
         amps("grid_current", "Grid current", 0x00A0, enabled=False),
-        power("external_ct_power", "External CT power", 0x00AC, enabled=False, coarse=Coarse.POWER),
+        power(
+            "external_ct_power", "External CT power", 0x00AC, enabled=False, variant=Variant.POWER
+        ),
         volts("output_voltage", "Output voltage", 0x009C, enabled=False),
         hertz("output_frequency", "Output frequency", 0x00C1, enabled=False),
         power("inverter_power", "Inverter power", 0x00AF),
-        power("load_power", "Load power", 0x00B2, coarse=Coarse.POWER),
+        power("load_power", "Load power", 0x00B2, variant=Variant.POWER),
         hertz("load_frequency", "Load frequency", 0x00C0, enabled=False),
         volts("load_voltage", "Load voltage", 0x009D, enabled=False),
         power("pv1_power", "PV1 power", 0x00BA, kind=Kind.U16),
@@ -792,8 +829,13 @@ SINGLE_PHASE = Family(
             "pv4_current", "PV4 current", 0x0074, scale=0.1, kind=Kind.U16, enabled=False, string=4
         ),
         power("generator_power", "Generator power", 0x00A6, kind=Kind.U16, enabled=False),
-        temperature("dc_temperature", "DC temperature", 0x005A),
-        temperature("ac_temperature", "AC temperature", 0x005B),
+        temperature(
+            "dc_temperature",
+            "DC temperature",
+            SINGLE_PHASE_DC_TEMPERATURE,
+            variant=Variant.DC_TEMPERATURE,
+        ),
+        temperature("ac_temperature", "AC temperature", SINGLE_PHASE_AC_TEMPERATURE),
         energy("today_battery_charge", "Today battery charge", 0x0046),
         energy("today_battery_discharge", "Today battery discharge", 0x0047),
         energy("total_battery_charge", "Total battery charge", 0x0048, 0x0049),
@@ -813,8 +855,9 @@ SINGLE_PHASE = Family(
     rated_power=(0x0010, 0x0011),
     mppt_register=0x0012,
     unit_checks=(
-        (Coarse.POWER, _single_phase_power_coarse),
-        (Coarse.BATTERY_CURRENT, _single_phase_battery_current_coarse),
+        (Variant.POWER, _single_phase_power_coarse),
+        (Variant.BATTERY_CURRENT, _single_phase_battery_current_coarse),
+        (Variant.DC_TEMPERATURE, _single_phase_dc_temperature_bare),
     ),
     controls=(
         _current("max_charge_current", "Battery max charge current", 0x00D2, config=False),

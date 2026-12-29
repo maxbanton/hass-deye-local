@@ -70,11 +70,11 @@ async def async_get_config_entry_diagnostics(
             "handshake": coordinator.transport.logger_type,
         },
         "last_error": coordinator.last_error,
-        "coarse": sorted(coordinator.coarse),
+        "variants": sorted(coordinator.variants),
         # What the entities show, so a report can be checked against the
         # inverter or the Deye Cloud without screenshots.
         "values": {
-            sensor.key: decode(sensor, coordinator.data or {}, coordinator.coarse)
+            sensor.key: decode(sensor, coordinator.data or {}, coordinator.variants)
             for sensor in family.sensors
             if not set(sensor.registers) & hidden
         },

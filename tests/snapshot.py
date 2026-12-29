@@ -67,4 +67,12 @@ SNAPSHOT_10K = {
     0x00A9: 385, 0x00AC: 385, 0x00AF: 63900, 0x00B2: 221, 0x00B7: 5452, 0x00BC: 0,
     0x00BE: 64129, 0x00BF: 65278,
 }
+
+# Live registers from a SUN-6K-SG06LP1-EU-BM2 (issue #18), which reports DC
+# temperature without the offset. PV is not connected.
+SNAPSHOT_SG06 = {
+    0x0000: 3, 0x0002: 0x0301, 0x0012: 0x0201, 0x004F: 4997, 0x005A: 495, 0x005B: 1390,
+    0x0096: 2172, 0x00A9: 15, 0x00AF: 304, 0x00B2: 319, 0x00B6: 1260, 0x00B7: 5320,
+    0x00B8: 94, 0x00BE: 338, 0x00BF: 637,
+}
 # fmt: on

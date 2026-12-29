@@ -9,9 +9,9 @@ from custom_components.deye_local.models import (
     FAMILIES,
     SINGLE_PHASE,
     THREE_PHASE,
-    Coarse,
     Kind,
     Support,
+    Variant,
     decode,
     describe_codes,
     family_for,
@@ -19,7 +19,7 @@ from custom_components.deye_local.models import (
 )
 from custom_components.deye_local.protocol import plan_blocks
 
-from .snapshot import SNAPSHOT, SNAPSHOT_10K
+from .snapshot import SNAPSHOT, SNAPSHOT_10K, SNAPSHOT_SG06
 
 SENSORS = {sensor.key: sensor for sensor in SINGLE_PHASE.sensors}
 
@@ -307,28 +307,29 @@ def test_rated_power_needs_the_family_and_its_registers():
     assert control_value(SINGLE_PHASE.controls[0], {}) is None
 
 
-def _coarse(regs):
+def _variants(regs):
     return {group for group, check in SINGLE_PHASE.unit_checks if check(regs)}
 
 
 def test_coarse_unit_is_detected_and_scaled():
     assert {group: check(SNAPSHOT_10K) for group, check in SINGLE_PHASE.unit_checks} == {
-        Coarse.POWER: True,
-        Coarse.BATTERY_CURRENT: True,
+        Variant.POWER: True,
+        Variant.BATTERY_CURRENT: True,
+        Variant.DC_TEMPERATURE: None,
     }
-    coarse = _coarse(SNAPSHOT_10K)
-    assert decode(SENSORS["grid_power"], SNAPSHOT_10K, coarse) == 3850
-    assert decode(SENSORS["external_ct_power"], SNAPSHOT_10K, coarse) == 3850
-    assert decode(SENSORS["load_power"], SNAPSHOT_10K, coarse) == 2210
-    assert decode(SENSORS["battery_current"], SNAPSHOT_10K, coarse) == pytest.approx(-25.8)
-    assert decode(SENSORS["inverter_power"], SNAPSHOT_10K, coarse) == -1636
-    assert decode(SENSORS["battery_power"], SNAPSHOT_10K, coarse) == -1407
+    variants = _variants(SNAPSHOT_10K)
+    assert decode(SENSORS["grid_power"], SNAPSHOT_10K, variants) == 3850
+    assert decode(SENSORS["external_ct_power"], SNAPSHOT_10K, variants) == 3850
+    assert decode(SENSORS["load_power"], SNAPSHOT_10K, variants) == 2210
+    assert decode(SENSORS["battery_current"], SNAPSHOT_10K, variants) == pytest.approx(-25.8)
+    assert decode(SENSORS["inverter_power"], SNAPSHOT_10K, variants) == -1636
+    assert decode(SENSORS["battery_power"], SNAPSHOT_10K, variants) == -1407
 
 
 def test_documented_unit_is_detected():
     # A SUN-6K discharging into the house: 1.8 kW load, 20.9 A out of the battery.
     regs = {0x00A9: 300, 0x00AF: 1500, 0x00B2: 1800, 0x00B7: 5300, 0x00BE: 1110, 0x00BF: 2090}
-    assert [check(regs) for _, check in SINGLE_PHASE.unit_checks] == [False, False]
+    assert [check(regs) for _, check in SINGLE_PHASE.unit_checks] == [False, False, None]
 
 
 @pytest.mark.parametrize(
@@ -344,7 +345,50 @@ def test_documented_unit_is_detected():
     ],
 )
 def test_unit_checks_abstain(regs):
-    assert [check(regs) for _, check in SINGLE_PHASE.unit_checks] == [None, None]
+    assert [check(regs) for _, check in SINGLE_PHASE.unit_checks][:2] == [None, None]
+
+
+@pytest.mark.parametrize(
+    ("dc", "ac", "bare", "expected"),
+    [
+        # SUN-6K-SG06LP1-EU-BM2 units from #17 and #18.
+        (635, 1366, True, 63.5),
+        (495, 1390, True, 49.5),
+        # SUN-6K-SG05LP1-EU-AM2-P, and a unit whose AC side is the warmer one.
+        (1391, 1332, False, 39.1),
+        (1408, 1466, False, 40.8),
+        # A cold start in winter, both ways.
+        (0xFFCE, 950, True, -5.0),
+        (950, 940, False, -5.0),
+        (30, 1020, True, 3.0),
+        # A hot DC side lies about as far from AC in either decoding.
+        (900, 1380, None, None),
+        (1900, 1380, None, None),
+        # Empty registers.
+        (0, 1350, None, None),
+        (1350, 0, None, None),
+    ],
+)
+def test_dc_temperature_offset_is_told_from_ac_temperature(dc, ac, bare, expected):
+    regs = {0x005A: dc, 0x005B: ac}
+    check = dict(SINGLE_PHASE.unit_checks)[Variant.DC_TEMPERATURE]
+    assert check(regs) is bare
+    if expected is not None:
+        assert decode(SENSORS["dc_temperature"], regs, _variants(regs)) == pytest.approx(expected)
+
+
+def test_only_dc_temperature_loses_the_offset():
+    variants = _variants(SNAPSHOT_SG06)
+    assert variants == {Variant.DC_TEMPERATURE}
+    for key, expected in {
+        "dc_temperature": 49.5,
+        "ac_temperature": 39.0,
+        "battery_temperature": 26.0,
+        "grid_power": 15,
+        "load_power": 319,
+        "battery_current": 6.37,
+    }.items():
+        assert decode(SENSORS[key], SNAPSHOT_SG06, variants) == pytest.approx(expected)
 
 
 def test_pv_strings_follow_the_mppt_count():
@@ -429,7 +473,7 @@ def test_single_phase_inverter_grid_port_power_coarse(raw, expected):
         decode(
             SENSORS["inverter_grid_port_power"],
             regs,
-            _coarse(regs),
+            _variants(regs),
         )
         == expected
     )

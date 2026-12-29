@@ -13,8 +13,11 @@ NOTIFY_CHAR = "0000fed8-0000-1000-8000-00805f9b34fb"
 
 CONF_DEVICE_TYPE = "device_type"
 CONF_SERIAL = "serial"
-# Coarse readings detected on this unit, kept so a restart shows them right
-# before the readings can tell again.
+# Readings this unit reports differently from Deye's protocol, kept so a restart
+# shows them right before the readings can tell again.
+CONF_VARIANTS = "variants"
+# Where versions up to 0.7.1 keep them. They fail on a name they do not know, so
+# new names never go there.
 CONF_COARSE = "coarse"
 
 # The logger answers reads from a cache the inverter refreshes every few seconds,
