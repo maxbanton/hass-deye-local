@@ -13,8 +13,15 @@ import struct
 from typing import Any
 
 from . import modbus
-from .const import REPLY_TIMEOUT, TCP_MAX_BLOCK
-from .modbus import ILLEGAL_DATA_ADDRESS, SLAVE_ID, ExceptionReply, ProtocolError
+from .const import TCP_MAX_BLOCK, TCP_REPLY_TIMEOUT
+from .modbus import (
+    ILLEGAL_DATA_ADDRESS,
+    ILLEGAL_FUNCTION,
+    SLAVE_ID,
+    ExceptionReply,
+    ProtocolError,
+)
+from .models import REG_DEVICE_TYPE
 from .transport import RegisterUnavailable, Transport, TransportError
 
 _LOGGER = logging.getLogger(__name__)
@@ -74,14 +81,28 @@ class TcpTransport(Transport):
 
     async def async_read(self, start: int, count: int) -> list[int]:
         try:
-            reply = await self._request(modbus.read_request(start, count))
-            return modbus.parse_read_reply(reply, count)
+            return await self._read(start, count)
         except ExceptionReply as err:
-            if err.code == ILLEGAL_DATA_ADDRESS:
+            # The logger reports "illegal function" for registers the inverter
+            # does not have, and also when the inverter does not answer at all.
+            if err.code == ILLEGAL_DATA_ADDRESS or (
+                err.code == ILLEGAL_FUNCTION and await self._inverter_answers()
+            ):
                 raise RegisterUnavailable(f"read {start:#06x}+{count}: {err}") from err
             raise TransportError(f"read {start:#06x}+{count}: {err}") from err
         except ProtocolError as err:
             raise TransportError(f"read {start:#06x}+{count}: {err}") from err
+
+    async def _read(self, start: int, count: int) -> list[int]:
+        reply = await self._request(modbus.read_request(start, count))
+        return modbus.parse_read_reply(reply, count)
+
+    async def _inverter_answers(self) -> bool:
+        try:
+            await self._read(REG_DEVICE_TYPE, 1)
+        except ProtocolError:
+            return False
+        return True
 
     async def async_write(self, start: int, values: list[int]) -> None:
         try:
@@ -114,7 +135,7 @@ class TcpTransport(Transport):
                 raise TransportError("not connected")
             self._transaction = self._transaction % 0xFFFF + 1
             try:
-                async with asyncio.timeout(REPLY_TIMEOUT):
+                async with asyncio.timeout(TCP_REPLY_TIMEOUT):
                     header = _HEADER.pack(self._transaction, 0, len(request) + 1, SLAVE_ID)
                     writer.write(header + request)
                     await writer.drain()

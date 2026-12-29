@@ -8,6 +8,7 @@ from __future__ import annotations
 SLAVE_ID = 0x01
 READ_HOLDING = 0x03
 WRITE_MULTIPLE = 0x10
+ILLEGAL_FUNCTION = 0x01
 ILLEGAL_DATA_ADDRESS = 0x02
 
 

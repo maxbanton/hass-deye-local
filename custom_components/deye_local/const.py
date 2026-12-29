@@ -65,6 +65,9 @@ MAX_BLOCK = 16
 # Modbus TCP allows up to 125 registers per read; this is the size loggers are
 # known to answer over Bluetooth.
 TCP_MAX_BLOCK = 16
+# When the inverter does not answer a request, the logger says so only after
+# about 6 seconds, and answers nothing else until then.
+TCP_REPLY_TIMEOUT = 10.0
 DEFAULT_PORT = 502
 
 # Loggers named AP_ plus 10 digits advertise no service, only this manufacturer data.

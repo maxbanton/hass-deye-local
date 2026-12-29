@@ -32,7 +32,7 @@ HOST = "127.0.0.1"
 SERIAL = "2600000001"
 SOC = "sensor.deye_single_phase_hybrid_battery_soc"
 MAX_CHARGE = "number.deye_single_phase_hybrid_battery_max_charge_current"
-TIMEOUT = "custom_components.deye_local.tcp.REPLY_TIMEOUT"
+TIMEOUT = "custom_components.deye_local.tcp.TCP_REPLY_TIMEOUT"
 
 
 class ModbusServer:
@@ -43,6 +43,7 @@ class ModbusServer:
         self.requests: list[bytes] = []
         self.connections = 0
         self.unavailable: set[int] = set()
+        self.unavailable_code = 2
         self.mangle = lambda transaction, reply: self.frame(transaction, reply)
         self.port = 0
         self._writers: list[asyncio.StreamWriter] = []
@@ -75,7 +76,7 @@ class ModbusServer:
     def answer(self, request: bytes) -> bytes:
         function, start, count = struct.unpack(">BHH", request[:5])
         if start in self.unavailable:
-            return bytes([function | 0x80, 2])
+            return bytes([function | 0x80, self.unavailable_code])
         if function == 3:
             values = [self.registers.get(start + i, 0) for i in range(count)]
             return struct.pack(f">BB{count}H", 3, 2 * count, *values)
@@ -147,10 +148,12 @@ async def test_reply_in_pieces_is_put_together(server, transport) -> None:
     listener.close()
 
 
-async def test_missing_registers_are_told_apart_from_failures(server, transport) -> None:
+@pytest.mark.parametrize("code", [1, 2])
+async def test_missing_registers_are_told_apart_from_failures(server, transport, code) -> None:
     server.unavailable.add(0x2730)
+    server.unavailable_code = code
     await transport.async_connect()
-    with pytest.raises(RegisterUnavailable, match="exception 2"):
+    with pytest.raises(RegisterUnavailable, match=f"exception {code}"):
         await transport.async_read(0x2730, 8)
     assert transport.connected
     assert await transport.async_read(0x00B8, 1) == [86]
@@ -347,6 +350,19 @@ async def test_entry_over_tcp(hass: HomeAssistant, integration, server) -> None:
     device = dr.async_get(hass).async_get(entry.runtime_data.inverter_device_id)
     assert device.connections == set()
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_inverter_without_battery_modules(hass: HomeAssistant, integration, server) -> None:
+    server.unavailable.update(range(0x2700, 0x2800))
+    server.unavailable_code = 1
+    entry = await _setup(hass, server)
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(SOC).state == "86"
+    assert entry.runtime_data.battery_slots == {}
+    server.requests.clear()
+    await entry.runtime_data.async_refresh()
+    assert entry.runtime_data.last_update_success
+    assert not any(request[1] == 0x27 for request in server.requests)
 
 
 async def test_setting_changed_over_tcp(hass: HomeAssistant, integration, server) -> None:

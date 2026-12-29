@@ -60,16 +60,20 @@ either.
 ## What you need
 
 Pick how Home Assistant reaches the logger. The entities, settings and cards are the
-same either way, and you can [switch later](#changing-the-connection).
+same either way, and you can [switch later](#changing-the-connection). Open the part you
+need below the table.
 
 | | Bluetooth | Modbus TCP |
 |---|---|---|
 | Hardware | Bluetooth adapter or ESP32 near the inverter | None, the logger has to be on your network |
 | Logger setup | None | Turn it on in the logger's web page |
-| Logger firmware | Any | One with a Link2 setting, such as `DYDA_WiBLE_1.7.2` |
+| Logger firmware | Any | `DYDA_WiBLE_1.7.1` or newer |
 | Access | One connection at a time | Open to every device on your network, no password |
 
-### Bluetooth: a USB adapter
+<details>
+<summary><b>Bluetooth</b>: adapter or ESP32 proxy, and what it means for the Deye app and cloud</summary>
+
+#### A USB adapter
 
 Plug an adapter from the list of known working adapters in Home Assistant's
 [Bluetooth documentation](https://www.home-assistant.io/integrations/bluetooth/)
@@ -82,7 +86,7 @@ computer's metal case. Both drown out 2.4 GHz radios: in testing, an ESP32
 plugged straight into a small PC's USB port saw its Wi-Fi drop from -39 dBm to
 -88 dBm and lost the nearby access point entirely.
 
-### Bluetooth: an ESP32 as an ESPHome proxy
+#### An ESP32 as an ESPHome proxy
 
 Any ESP32 (the ESP32-C3 and ESP32-C6 work well) flashed with ESPHome as a
 Bluetooth proxy, placed within a few metres of the inverter. It needs active
@@ -114,37 +118,60 @@ Passive scanning is enough here (it keeps the chip cooler); `bluetooth_proxy:
 active: true` is what allows Home Assistant to connect through the proxy. The
 proxy also needs decent Wi-Fi, so check its signal after placing it.
 
-### Bluetooth: one connection at a time
+#### One connection at a time
 
 The logger accepts a single Bluetooth connection, and while that connection
 stays open it stops uploading inverter data to the Deye Cloud: the logger still
 shows as online, but the inverter and battery values in the cloud and the Deye
 app freeze until the connection closes. That is why the integration connects for
-each poll and releases the logger in between by default (see [Options](#options)).
+each poll and releases the logger in between by default.
 
 The Deye app's local Bluetooth mode needs the logger to itself. When you need it
 on site, disable the Deye Local entry (**Settings > Devices & services > Deye
 Local**, three-dot menu, **Disable**), which releases the logger, and enable it
 again afterwards.
 
-### Modbus TCP: turn it on in the logger
+#### Keeping the connection open
 
-1. Open the logger's IP address in a browser. Your router lists it among the
-   connected devices.
-2. Under **Link2**, turn on **Enable** and set the protocol to **Modbus TCP**, the
-   mode to **Setting** and the port to **502**. Leave **Link1** as it is: that is the
-   connection to the Deye Cloud.
-3. Save. The logger restarts and accepts connections after about a minute.
+Connecting is the slowest and least reliable part of a Bluetooth exchange, which is why
+the default poll interval is 30 seconds.
+
+Turn **Keep the Bluetooth connection open** on if you do not use the Deye Cloud
+or the Deye app away from home. Polls then skip the reconnect and take about 2
+to 4 seconds, depending on how many battery modules there are, and since the
+logger's cache refreshes every few seconds, 10 seconds becomes a useful
+interval. The inverter and battery values in the Deye Cloud stop updating for as
+long as the connection stays open.
+
+</details>
+
+<details>
+<summary><b>Modbus TCP</b>: how to turn it on in the logger</summary>
+
+**Modbus TCP has no password.** Once it is on, any device on your network can read
+the inverter and change its settings. Never forward the port to the internet, and
+keep devices you do not trust on a separate network.
+
+#### Turn it on in the logger
+
+This needs logger firmware `DYDA_WiBLE_1.7.1` or newer.
+
+1. Open the logger's IP address in a browser and log in. Your router lists the
+   address among the connected devices. The page shows the firmware version.
+2. Go to **Network Settings**. Under **Link2**, select **Enable** and set the
+   protocol to **Modbus Tcp**, the mode to **Setting** and the port to **502**. Leave
+   **Link1** as it is: that is the connection to the Deye Cloud.
+3. Click **Confirm**. The logger restarts, which takes about a minute. Log in again:
+   under **Link Status**, **Link2:ModbusTcp** should be **Connected**.
 4. Give the logger a fixed IP address in your router, so Home Assistant keeps
    finding it.
 
-If there is no Link2 setting, the logger's firmware is too old. Deye updates
-loggers over the internet, and its support can do it on request.
+![Network Settings page of the logger with Modbus TCP enabled on Link2](https://raw.githubusercontent.com/maxbanton/hass-deye-local/main/docs/modbus-tcp.png)
 
-> [!WARNING]
-> Modbus TCP has no password. Once it is on, any device on your network can read
-> the inverter and change its settings. Never forward the port to the internet, and
-> keep devices you do not trust on a separate network.
+Firmware 1.6 has no Link2 setting. Ask Deye support to update the logger remotely:
+give them its serial number and firmware version, and say you need Modbus TCP.
+
+</details>
 
 ## Supported inverters
 
@@ -205,22 +232,10 @@ Under **Settings > Devices & services > Deye Local > Configure**:
 | Poll interval | 30 s | 10 to 300 s |
 | Keep the Bluetooth connection open (Bluetooth only) | Off | On or off |
 
-Over Modbus TCP the integration connects for each poll and disconnects again. The rest
-of this section is about Bluetooth.
-
-By default the integration connects for each poll, reads every mapped register
-in small blocks and disconnects again, so the logger keeps uploading to the Deye
-Cloud. Connecting is the slowest and least reliable part of a Bluetooth
-exchange, which is why the default interval is 30 seconds; an occasional poll
-that fails to connect is retried on the next one, and the last values are kept
-in the meantime.
-
-Turn **Keep the Bluetooth connection open** on if you do not use the Deye Cloud
-or the Deye app away from home. Polls then skip the reconnect and take about 2
-to 4 seconds, depending on how many battery modules there are, and since the
-logger's cache refreshes every few seconds, 10 seconds becomes a useful
-interval. The inverter and battery values in the Deye Cloud stop updating for as
-long as the connection stays open.
+For each poll the integration connects, reads every mapped register in small blocks and
+disconnects again. A poll that fails is retried on the next one, and the last values
+are kept in the meantime. Before you keep the Bluetooth connection open, read what it
+does to the Deye Cloud in the Bluetooth part of [What you need](#what-you-need).
 
 ## Devices and entities
 
