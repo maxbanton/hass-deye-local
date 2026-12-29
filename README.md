@@ -235,8 +235,22 @@ Under **Settings > Devices & services > Deye Local > Configure**:
 
 For each poll the integration connects, reads every mapped register in small blocks and
 disconnects again. A poll that fails is retried on the next one, and the last values
-are kept in the meantime. Before you keep the Bluetooth connection open, read what it
-does to the Deye Cloud in the Bluetooth part of [What you need](#what-you-need).
+are kept in the meantime.
+
+### Choosing the poll interval
+
+The inverter refreshes its values every 3 to 4 seconds, so even at 10 seconds every
+poll brings new data.
+
+- **Modbus TCP, 10 seconds by default.** Connecting is instant and a poll takes 1 to 2
+  seconds.
+- **Bluetooth, 30 seconds by default.** Connecting is slow, so a poll takes about 5
+  seconds and needs the logger's only connection for that time. With the connection
+  kept open, 10 seconds works well too, but first read what that does to the Deye Cloud
+  in the Bluetooth part of [What you need](#what-you-need).
+
+A short interval helps automations and live power cards. For energy totals 60 seconds or
+more is enough, and it keeps the database smaller.
 
 ## Devices and entities
 
