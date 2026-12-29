@@ -10,7 +10,7 @@ body:
         which is what it takes to map a new family.
 
         **Settings > Devices & services > Deye Local**, three-dot menu on the entry,
-        **Download diagnostics**. Serial numbers and Bluetooth addresses are removed
+        **Download diagnostics**. Serial numbers and the logger's address are removed
         from it, so it is safe to attach here.
   - type: input
     id: model

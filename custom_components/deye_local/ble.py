@@ -178,7 +178,7 @@ class BluetoothTransport(Transport):
         await self.async_disconnect()
 
     def describe(self) -> dict[str, Any]:
-        return {"handshake": self.logger_type, "layout": self.layout}
+        return {"connection": "bluetooth", "handshake": self.logger_type, "layout": self.layout}
 
     async def _command(self, text: str, complete: Callable[[str], bool]) -> str:
         async with self._lock:

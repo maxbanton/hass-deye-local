@@ -15,6 +15,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DeyeLocalConfigEntry
 from .ble import BluetoothRoute
+from .const import SIGNAL_STRENGTH
 from .coordinator import DeyeLocalCoordinator
 from .entity import (
     DeyeBatteryEntity,
@@ -142,14 +143,14 @@ class BatteryModuleSensor(_RegisterValue, DeyeBatteryEntity, SensorEntity):
 class SignalStrengthSensor(DeyeLocalEntity, SensorEntity):
     """How strongly the adapter or proxy carrying the link hears the logger."""
 
-    _attr_translation_key = "signal_strength"
+    _attr_translation_key = SIGNAL_STRENGTH
     _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
     _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator: DeyeLocalCoordinator, route: BluetoothRoute) -> None:
-        super().__init__(coordinator, "signal_strength")
+        super().__init__(coordinator, SIGNAL_STRENGTH)
         self._route = route
 
     @property

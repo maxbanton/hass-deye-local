@@ -125,7 +125,7 @@ class FakeTransport(Transport):
         self.connected = False
 
     def describe(self) -> dict:
-        return {"handshake": self.logger_type, "layout": self.layout}
+        return {"connection": "bluetooth", "handshake": self.logger_type, "layout": self.layout}
 
     async def async_close(self) -> None:
         self.closed = True

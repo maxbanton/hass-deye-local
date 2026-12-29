@@ -16,17 +16,18 @@ from .coordinator import DeyeLocalCoordinator
 
 
 def inverter_identifier(coordinator: DeyeLocalCoordinator) -> str:
-    data = coordinator.config_entry.data
-    return data.get(CONF_SERIAL) or data[CONF_ADDRESS]
+    entry = coordinator.config_entry
+    return entry.data.get(CONF_SERIAL) or entry.data.get(CONF_ADDRESS) or entry.entry_id
 
 
 # Device fields are kept as plain keyword arguments: the device registry takes
 # them as such, and DeviceInfo stopped being a dict that can be unpacked.
 def inverter_device_fields(coordinator: DeyeLocalCoordinator) -> dict[str, Any]:
     data = coordinator.config_entry.data
+    connections = {(CONNECTION_BLUETOOTH, data[CONF_ADDRESS])} if CONF_ADDRESS in data else set()
     return {
         "identifiers": {(DOMAIN, inverter_identifier(coordinator))},
-        "connections": {(CONNECTION_BLUETOOTH, data[CONF_ADDRESS])},
+        "connections": connections,
         "manufacturer": MANUFACTURER,
         "model": coordinator.family.name,
         "serial_number": data.get(CONF_SERIAL),

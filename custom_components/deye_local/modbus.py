@@ -42,6 +42,26 @@ def write_request(start: int, values: list[int]) -> bytes:
     )
 
 
+def parse_read_reply(reply: bytes, count: int) -> list[int]:
+    """The registers in a read reply, given from the function code on."""
+    _raise_if_rejected(reply)
+    if reply[:2] != bytes([READ_HOLDING, 2 * count]) or len(reply) != 2 + 2 * count:
+        raise ProtocolError(f"unexpected reply {reply.hex()}")
+    return register_values(reply[2:])
+
+
+def check_write_reply(reply: bytes, start: int, count: int) -> None:
+    """Check that the inverter echoed the address and count it was asked to write."""
+    _raise_if_rejected(reply)
+    if reply != bytes([WRITE_MULTIPLE, start >> 8, start & 0xFF, 0, count]):
+        raise ProtocolError(f"unexpected reply {reply.hex()}")
+
+
+def _raise_if_rejected(reply: bytes) -> None:
+    if reply[0] & 0x80:
+        raise ExceptionReply(reply[1])
+
+
 def register_values(data: bytes) -> list[int]:
     return [data[i] << 8 | data[i + 1] for i in range(0, len(data), 2)]
 

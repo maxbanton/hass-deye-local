@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
-from homeassistant.const import CONF_ADDRESS
+from homeassistant.const import CONF_ADDRESS, CONF_HOST
 from homeassistant.core import HomeAssistant
 
 from . import DeyeLocalConfigEntry
@@ -18,7 +18,7 @@ from .ble import BluetoothRoute
 from .const import CONF_SERIAL
 from .models import MAX_BATTERIES, REG_SERIAL, battery_serial_block, decode
 
-TO_REDACT = {CONF_ADDRESS, CONF_SERIAL}
+TO_REDACT = {CONF_ADDRESS, CONF_HOST, CONF_SERIAL}
 _MAC = re.compile(r"([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}")
 
 

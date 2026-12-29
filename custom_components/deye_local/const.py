@@ -40,6 +40,9 @@ STALE_TIMEOUT = 60  # seconds
 
 REPLY_TIMEOUT = 5.0
 
+# Key of the sensor that only Bluetooth entries have.
+SIGNAL_STRENGTH = "signal_strength"
+
 # How often the battery module slots are re-read to notice added or removed modules.
 BATTERY_SCAN_INTERVAL = 300  # seconds
 
@@ -58,6 +61,11 @@ UNIT_CHECK_POLLS = 3
 
 # The logger does not answer large reads over Bluetooth.
 MAX_BLOCK = 16
+
+# Modbus TCP allows up to 125 registers per read; this is the size loggers are
+# known to answer over Bluetooth.
+TCP_MAX_BLOCK = 16
+DEFAULT_PORT = 502
 
 # Loggers named AP_ plus 10 digits advertise no service, only this manufacturer data.
 AP_MANUFACTURER_ID = 0x3030

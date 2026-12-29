@@ -1,10 +1,10 @@
-"""The Deye Local integration: Deye inverters over the WiBLE logger's Bluetooth link."""
+"""The Deye Local integration: Deye inverters over Bluetooth or Modbus TCP."""
 
 from __future__ import annotations
 
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_ADDRESS, Platform
+from homeassistant.const import CONF_ADDRESS, CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
@@ -22,11 +22,14 @@ from .const import (
     DEFAULT_KEEP_CONNECTED,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    SIGNAL_STRENGTH,
 )
 from .coordinator import DeyeLocalCoordinator
 from .entity import async_register_device, inverter_device_fields, inverter_identifier
 from .models import Support, family_for
 from .services import async_setup_services
+from .tcp import TcpTransport
+from .transport import Transport
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -78,13 +81,20 @@ def _remove_retired_entities(hass: HomeAssistant, coordinator: DeyeLocalCoordina
     registry = er.async_get(hass)
     prefix = f"{inverter_identifier(coordinator)}_"
     retired = set(coordinator.family.retired)
+    if coordinator.route is None:
+        retired.add(SIGNAL_STRENGTH)
     for entity in er.async_entries_for_config_entry(registry, coordinator.config_entry.entry_id):
         if entity.unique_id.startswith(prefix) and entity.unique_id.removeprefix(prefix) in retired:
             registry.async_remove(entity.entity_id)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) -> bool:
-    await async_add_card_resource(hass)
+def _create_transport(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> tuple[Transport, BluetoothRoute | None]:
+    # An entry switched to Modbus TCP keeps its Bluetooth address.
+    if CONF_HOST in entry.data:
+        return TcpTransport(entry.data[CONF_HOST], entry.data[CONF_PORT]), None
+
     address = entry.data[CONF_ADDRESS]
     device = bluetooth.async_ble_device_from_address(hass, address, connectable=True)
     if device is None:
@@ -95,7 +105,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
         )
 
     transport = BluetoothTransport(device)
-    route = BluetoothRoute(hass, transport, address)
+    return transport, BluetoothRoute(hass, transport, address)
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) -> bool:
+    await async_add_card_resource(hass)
+    transport, route = _create_transport(hass, entry)
     family = family_for(entry.data[CONF_DEVICE_TYPE])
     coordinator = DeyeLocalCoordinator(
         hass,
@@ -103,7 +118,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
         transport,
         family,
         entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-        entry.options.get(CONF_KEEP_CONNECTED, DEFAULT_KEEP_CONNECTED),
+        route is not None and entry.options.get(CONF_KEEP_CONNECTED, DEFAULT_KEEP_CONNECTED),
         route,
     )
     try:
@@ -117,7 +132,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
         hass, entry, inverter_device_fields(coordinator), None
     )
 
-    entry.async_on_unload(route.async_follow())
+    if route is not None:
+        entry.async_on_unload(route.async_follow())
 
     # Only a family without entities gets a repair issue: it explains the empty device.
     if family.support is not Support.UNSUPPORTED:
@@ -139,7 +155,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
     options = dict(entry.options)
 
     async def _async_reload(hass: HomeAssistant, entry: DeyeLocalConfigEntry) -> None:
-        # Detected units are saved to the entry data, which needs no reload.
+        # Detected units are saved to the entry data, which needs no reload, and
+        # the reconfigure flow reloads the entry itself.
         if entry.options != options:
             await hass.config_entries.async_reload(entry.entry_id)
 
