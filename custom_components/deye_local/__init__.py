@@ -21,6 +21,7 @@ from .const import (
     CONF_SCAN_INTERVAL,
     DEFAULT_KEEP_CONNECTED,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_TCP_SCAN_INTERVAL,
     DOMAIN,
     SIGNAL_STRENGTH,
 )
@@ -112,12 +113,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: DeyeLocalConfigEntry) ->
     await async_add_card_resource(hass)
     transport, route = _create_transport(hass, entry)
     family = family_for(entry.data[CONF_DEVICE_TYPE])
+    default_interval = DEFAULT_TCP_SCAN_INTERVAL if route is None else DEFAULT_SCAN_INTERVAL
     coordinator = DeyeLocalCoordinator(
         hass,
         entry,
         transport,
         family,
-        entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+        entry.options.get(CONF_SCAN_INTERVAL, default_interval),
         route is not None and entry.options.get(CONF_KEEP_CONNECTED, DEFAULT_KEEP_CONNECTED),
         route,
     )

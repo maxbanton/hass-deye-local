@@ -25,6 +25,7 @@ CONF_COARSE = "coarse"
 # writes. The default leaves room for a reconnect on every poll.
 CONF_SCAN_INTERVAL = "scan_interval"
 DEFAULT_SCAN_INTERVAL = 30  # seconds
+DEFAULT_TCP_SCAN_INTERVAL = 10  # connecting takes no time over TCP
 MIN_SCAN_INTERVAL = 10
 MAX_SCAN_INTERVAL = 300
 

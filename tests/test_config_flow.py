@@ -430,9 +430,10 @@ async def test_tcp_options_leave_out_the_bluetooth_session(hass: HomeAssistant) 
     entry = _add_entry(hass, TCP_DATA, "2600000001", options={CONF_KEEP_CONNECTED: True})
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["step_id"] == "tcp"
-    assert list(result["data_schema"].schema) == [CONF_SCAN_INTERVAL]
+    (interval,) = result["data_schema"].schema
+    assert (interval, interval.default()) == (CONF_SCAN_INTERVAL, 10)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_SCAN_INTERVAL: 10}
+        result["flow_id"], {CONF_SCAN_INTERVAL: 20}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {CONF_SCAN_INTERVAL: 10}
+    assert entry.options == {CONF_SCAN_INTERVAL: 20}

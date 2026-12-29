@@ -17,6 +17,7 @@ from homeassistant.helpers import entity_registry as er
 from custom_components.deye_local.const import (
     CONF_DEVICE_TYPE,
     CONF_KEEP_CONNECTED,
+    CONF_SCAN_INTERVAL,
     CONF_SERIAL,
     DOMAIN,
 )
@@ -390,6 +391,14 @@ async def test_entry_switched_from_bluetooth(hass: HomeAssistant, integration, s
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert registry.async_get_entity_id("sensor", DOMAIN, unique_id) is None
+
+
+async def test_tcp_polls_more_often_by_default(hass: HomeAssistant, integration, server) -> None:
+    entry = await _setup(hass, server)
+    assert entry.runtime_data.update_interval.total_seconds() == 10
+    hass.config_entries.async_update_entry(entry, options={CONF_SCAN_INTERVAL: 60})
+    await hass.async_block_till_done()
+    assert entry.runtime_data.update_interval.total_seconds() == 60
 
 
 async def test_unreachable_logger_is_retried(hass: HomeAssistant, integration, server) -> None:

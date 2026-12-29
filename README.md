@@ -36,9 +36,9 @@ either.
 ## What it gives you
 
 - Near real-time data. The logger answers from a cache the inverter refreshes
-  every few seconds. Values update every 30 seconds by default, or every 10
-  seconds with the connection kept open, compared with 3 to 5 minutes through
-  the cloud.
+  every few seconds. By default values update every 10 seconds over Modbus TCP
+  and every 30 seconds over Bluetooth (10 with the connection kept open),
+  compared with 3 to 5 minutes through the cloud.
 - Works without the internet. Useful exactly when the grid or the connection
   is down.
 - Inverter state, alarms and fault codes. A fault such as `F13` (working mode
@@ -230,7 +230,7 @@ Under **Settings > Devices & services > Deye Local > Configure**:
 
 | Option | Default | Range |
 |--------|---------|-------|
-| Poll interval | 30 s | 10 to 300 s |
+| Poll interval | 30 s over Bluetooth, 10 s over Modbus TCP | 10 to 300 s |
 | Keep the Bluetooth connection open (Bluetooth only) | Off | On or off |
 
 For each poll the integration connects, reads every mapped register in small blocks and

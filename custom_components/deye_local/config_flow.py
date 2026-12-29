@@ -32,6 +32,7 @@ from .const import (
     DEFAULT_KEEP_CONNECTED,
     DEFAULT_PORT,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_TCP_SCAN_INTERVAL,
     DOMAIN,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
@@ -326,7 +327,7 @@ class DeyeLocalOptionsFlow(OptionsFlow):
         options = self.config_entry.options
         return self.async_show_form(
             step_id="init",
-            data_schema=self._interval_schema().extend(
+            data_schema=self._interval_schema(DEFAULT_SCAN_INTERVAL).extend(
                 {
                     vol.Required(
                         CONF_KEEP_CONNECTED,
@@ -339,10 +340,12 @@ class DeyeLocalOptionsFlow(OptionsFlow):
     async def async_step_tcp(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(data=user_input)
-        return self.async_show_form(step_id="tcp", data_schema=self._interval_schema())
+        return self.async_show_form(
+            step_id="tcp", data_schema=self._interval_schema(DEFAULT_TCP_SCAN_INTERVAL)
+        )
 
-    def _interval_schema(self) -> vol.Schema:
-        current = self.config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+    def _interval_schema(self, default: int) -> vol.Schema:
+        current = self.config_entry.options.get(CONF_SCAN_INTERVAL, default)
         return vol.Schema(
             {
                 vol.Required(CONF_SCAN_INTERVAL, default=current): vol.All(
