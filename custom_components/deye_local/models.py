@@ -162,6 +162,8 @@ class Family:
     has_battery_modules: bool = False
     controls: tuple[Control, ...] = field(default=())
     rated_power: tuple[int, ...] = field(default=())
+    # Keys of sensors an older version created, removed from the registry on setup.
+    retired: tuple[str, ...] = field(default=())
     # Holds the MPPT count in bits 8-11.
     mppt_register: int | None = None
     # Each check returns True for coarse units, False for documented ones and
@@ -959,6 +961,9 @@ THREE_PHASE = Family(
     codes=frozenset({0x0005, 0x0500}),
     support=Support.SUPPORTED,
     has_battery_modules=True,
+    # Register 0x021C holds a fixed 25.0 °C on every unit seen, and the Deye app
+    # does not show it.
+    retired=("dc_temperature",),
     sensors=(
         *IDENTITY,
         *status(
@@ -1012,7 +1017,6 @@ THREE_PHASE = Family(
         amps("pv1_current", "PV1 current", 0x02A5, scale=0.1, kind=Kind.U16, enabled=False),
         volts("pv2_voltage", "PV2 voltage", 0x02A6, enabled=False),
         amps("pv2_current", "PV2 current", 0x02A7, scale=0.1, kind=Kind.U16, enabled=False),
-        temperature("dc_temperature", "DC temperature", 0x021C),
         temperature("ac_temperature", "AC temperature", 0x021D),
         energy("today_battery_charge", "Today battery charge", 0x0202),
         energy("today_battery_discharge", "Today battery discharge", 0x0203),
