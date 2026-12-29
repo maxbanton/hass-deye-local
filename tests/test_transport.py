@@ -12,8 +12,15 @@ from custom_components.deye_local.const import (
     COMMAND_CHAR,
     FEE7_NOTIFY_CHAR,
     FEE7_SERVICE_UUID,
+    MAX_BLOCK,
     NOTIFY_CHAR,
     SERVICE_UUID,
+)
+from custom_components.deye_local.models import (
+    MAX_BATTERIES,
+    SINGLE_PHASE,
+    THREE_PHASE,
+    battery_serial_block,
 )
 from custom_components.deye_local.transport import (
     DeyeTransport,
@@ -58,6 +65,9 @@ class FakeLogger:
         self.written: list[tuple[str, bytes, bool]] = []
         self.registers: dict[int, int] = {0: 3, 1: 0x0101}
         self.silent = False
+        # Deliver every reply twice, the second copy ahead of the next reply.
+        self.repeats = False
+        self._copy = ""
         self.unavailable_from: int | None = None
         self._notify = None
 
@@ -116,6 +126,8 @@ class FakeLogger:
             else:
                 values = [self.registers.get(start + i, 0) for i in range(count)]
                 reply = reply_for(start, count, values)
+        if self.repeats:
+            reply, self._copy = self._copy + reply, reply
         loop = asyncio.get_running_loop()
         for i in range(0, len(reply), self.chunk):
             loop.call_soon(self._notify, None, bytearray(reply[i : i + self.chunk].encode()))
@@ -269,6 +281,57 @@ async def test_late_reply_is_not_taken_for_the_next_one(logger, transport) -> No
     logger.registers[0x0010] = 111
     transport._on_notify(None, bytearray(reply_for(0x0099, 1, [999]).encode()))
     assert await transport.async_read(0x0010, 1) == [111]
+
+
+async def test_repeated_replies_never_land_in_another_read(logger, transport) -> None:
+    """Every read plan of both families, with each reply delivered twice (#18)."""
+    logger.registers = {r: (r * 7 + 1) & 0xFFFF for r in range(0x3000)}
+    logger.repeats = True
+    await transport.async_connect()
+    for family in (SINGLE_PHASE, THREE_PHASE):
+        blocks = [
+            *(battery_serial_block(i) for i in range(MAX_BATTERIES)),
+            *protocol.plan_blocks(family.setting_registers, MAX_BLOCK),
+            *protocol.plan_blocks(family.registers, MAX_BLOCK),
+            (0x0010, 1),
+            (0x0020, 1),
+        ]
+        for start, count in blocks:
+            expected = [logger.registers[r] for r in range(start, start + count)]
+            assert await transport.async_read(start, count) == expected
+
+
+async def test_repeated_rejection_does_not_reject_the_next_read(logger, transport) -> None:
+    logger.repeats = True
+    logger.unavailable_from = 0x2700
+    logger.registers[0x0010] = 111
+    await transport.async_connect()
+    for start in (0x2730, 0x2756):
+        with pytest.raises(RegisterUnavailable):
+            await transport.async_read(start, 8)
+    assert await transport.async_read(0x0010, 1) == [111]
+
+
+async def test_repeated_write_echo_is_skipped(logger, transport) -> None:
+    logger.repeats = True
+    await transport.async_connect()
+    await transport.async_write(0x00D2, [50])
+    await transport.async_write(0x00D3, [60])
+    assert await transport.async_read(0x00D3, 1) == [60]
+
+
+async def test_reads_of_the_same_length_are_kept_apart(logger, transport) -> None:
+    await transport.async_connect()
+    for start, count in ((0x00A6, 13), (0x00A6, 13), (0x00B6, 13), (0x00C6, 5)):
+        await transport.async_read(start, count)
+    frames = [bytes.fromhex(data.decode().split(",")[1]) for _, data, _ in logger.written[1:]]
+    assert [(f[2] << 8 | f[3], f[5]) for f in frames] == [
+        (0x00A6, 13),
+        (0x00A6, 13),
+        (0x0000, 1),
+        (0x00B6, 13),
+        (0x00C6, 5),
+    ]
 
 
 async def test_closed_transport_refuses_to_reconnect(logger, transport) -> None:

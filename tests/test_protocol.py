@@ -34,7 +34,8 @@ def test_parse_read_ignores_trailing_line_ending():
 
 
 def test_parse_read_rejects_a_bad_crc():
-    with pytest.raises(ProtocolError, match="CRC"):
+    assert not protocol.read_complete("+ok=0103020104B818", 1)
+    with pytest.raises(ProtocolError, match="logger returned"):
         protocol.parse_read("+ok=0103020104B818", 1)
 
 
@@ -101,7 +102,7 @@ def _write_reply(body: bytes) -> str:
 
 def test_parse_write_accepts_the_echo():
     reply = _write_reply(bytes.fromhex("011000D20001"))
-    assert protocol.write_complete(reply)
+    assert protocol.write_complete(reply, 0x00D2, 1)
     protocol.parse_write(reply, 0x00D2, 1)
 
 
@@ -112,26 +113,24 @@ def test_parse_write_rejects_a_different_address():
 
 def test_parse_write_reports_modbus_exceptions():
     reply = _write_reply(bytes.fromhex("019003"))
-    assert protocol.write_complete(reply)
+    assert protocol.write_complete(reply, 0x00D2, 1)
     with pytest.raises(protocol.ExceptionReply):
         protocol.parse_write(reply, 0x00D2, 1)
 
 
 def test_write_complete_waits_for_the_whole_frame():
-    assert not protocol.write_complete("+ok=011000D2")
+    assert not protocol.write_complete("+ok=011000D2", 0x00D2, 1)
 
 
-def test_reply_with_a_garbled_function_code_is_complete():
-    assert protocol.read_complete("+ok=01ZZ0000000000", 2)
-
-
-def test_parse_read_rejects_non_hex():
-    with pytest.raises(ProtocolError, match="not hex"):
-        protocol.parse_read("+ok=ZZZZZZZZZZZZZZ", 1)
+@pytest.mark.parametrize("reply", ["+ok=01ZZ0000000000", "+ok=ZZZZZZZZZZZZZZ"])
+def test_garbled_reply_is_not_taken(reply):
+    assert not protocol.read_complete(reply, 1)
+    with pytest.raises(ProtocolError, match="logger returned"):
+        protocol.parse_read(reply, 1)
 
 
 def test_parse_read_rejects_a_short_reply():
-    with pytest.raises(ProtocolError, match="short"):
+    with pytest.raises(ProtocolError, match="logger returned"):
         protocol.parse_read("+ok=010302", 1)
 
 
@@ -139,5 +138,33 @@ def test_parse_read_rejects_another_slave():
     body = bytes([2, 3, 2, 0, 1])
     crc = protocol.crc16(body)
     reply = "+ok=" + (body + bytes([crc & 0xFF, crc >> 8])).hex()
-    with pytest.raises(ProtocolError, match="header"):
+    with pytest.raises(ProtocolError, match="logger returned"):
         protocol.parse_read(reply, 1)
+
+
+@pytest.mark.parametrize(
+    ("buffer", "count", "first"),
+    [
+        (
+            "010308001E00320000000193D2"
+            "+ok=0103200001000117700000000000FF0000000002BC04B0051406A408FC177017701770910B"
+            "+ok=0103200001000117700000000000FF0000000002BC04B0051406A408FC177017701770910B",
+            16,
+            1,
+        ),
+        (
+            "010306EA60000002017717"
+            "+ok=01030C0014005A0000000000870087A068+ok=01030C0014005A0000000000870087A068",
+            6,
+            20,
+        ),
+        ("0103021B58B34E+ok=010306000300010301F585+ok=010306000300010301F585", 3, 3),
+    ],
+)
+def test_copy_of_the_previous_reply_is_skipped(buffer, count, first):
+    buffer = f"+ok={buffer}"
+    previous = buffer[: buffer.index("+ok=", 4)]
+    assert not protocol.read_complete(previous, count)
+    assert protocol.read_complete(buffer, count)
+    values = protocol.parse_read(buffer, count)
+    assert (len(values), values[0]) == (count, first)

@@ -3,6 +3,10 @@
 The logger replies to every command on one notify characteristic, so commands
 are serialised with a lock, and notifications that arrive while no command is
 waiting are dropped rather than mistaken for the next reply.
+
+Some setups deliver a reply twice, the second copy during the next command. A
+read reply carries its length but not its address, so two reads of the same
+length in a row are kept apart by a short read of another length.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 SUBSCRIBE_TIMEOUT = 10.0
+DEVICE_TYPE = 0x0000  # present on every inverter
 BASE_UUID_SUFFIX = "-0000-1000-8000-00805f9b34fb"
 
 
@@ -45,6 +50,9 @@ class DeyeTransport:
         self._client: BleakClientWithServiceCache | None = None
         self._command_char: BleakGATTCharacteristic | None = None
         self._lock = asyncio.Lock()
+        self._read_lock = asyncio.Lock()
+        self._last_read: tuple[int, int] | None = None
+        self._last_rejected = False
         self._connect_lock = asyncio.Lock()
         self._buffer = ""
         self._received = asyncio.Event()
@@ -102,15 +110,32 @@ class DeyeTransport:
             raise
 
     async def async_read(self, start: int, count: int) -> list[int]:
+        async with self._read_lock:
+            if self._fits_last_reply(start, count):
+                # Its own reply comes in after any copy of the last one.
+                await self._async_read(DEVICE_TYPE, 2 if count == 1 else 1, rejection=False)
+            return await self._async_read(start, count)
+
+    def _fits_last_reply(self, start: int, count: int) -> bool:
+        """Whether a copy of the last reply would pass for the reply to this read."""
+        if self._last_read is None:
+            return False
+        last_start, last_count = self._last_read
+        return self._last_rejected or (last_count == count and last_start != start)
+
+    async def _async_read(self, start: int, count: int, rejection: bool = True) -> list[int]:
         if not self.connected:
             raise TransportError("not connected")
+        self._last_read = (start, count)
+        self._last_rejected = False
         reply = await self._command(
             protocol.read_command(start, count),
-            lambda buffer: protocol.read_complete(buffer, count),
+            lambda buffer: protocol.read_complete(buffer, count, rejection),
         )
         try:
-            return protocol.parse_read(reply, count)
+            return protocol.parse_read(reply, count, rejection)
         except protocol.ExceptionReply as err:
+            self._last_rejected = True
             if err.code == protocol.ILLEGAL_DATA_ADDRESS:
                 raise RegisterUnavailable(f"read {start:#06x}+{count}: {err}") from err
             raise TransportError(f"read {start:#06x}+{count}: {err}") from err
@@ -120,7 +145,10 @@ class DeyeTransport:
     async def async_write(self, start: int, values: list[int]) -> None:
         if not self.connected:
             raise TransportError("not connected")
-        reply = await self._command(protocol.write_command(start, values), protocol.write_complete)
+        reply = await self._command(
+            protocol.write_command(start, values),
+            lambda buffer: protocol.write_complete(buffer, start, len(values)),
+        )
         try:
             protocol.parse_write(reply, start, len(values))
         except protocol.ProtocolError as err:

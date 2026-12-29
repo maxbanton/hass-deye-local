@@ -97,67 +97,68 @@ def parse_handshake(buffer: str) -> str:
     return match.group(0)[len(_OK) :]
 
 
-def _expected_hex_length(count: int) -> int:
+def _find_reply(buffer: str, header: bytes, size: int, rejection: bool = True) -> bytes | None:
+    """The first intact reply of ``size`` bytes that starts with ``header``.
+
+    A second copy of the previous reply can come in ahead of the wanted one, so
+    every reply in the buffer is checked. Modbus exceptions are shorter than a
+    normal reply and count as an answer unless ``rejection`` is off.
+    """
+    wanted = [(header, size)]
+    if rejection:
+        wanted.append((bytes([header[0], header[1] | 0x80]), 5))
+    for part in buffer.split(_OK)[1:]:
+        text = part.strip()
+        for start, length in wanted:
+            try:
+                raw = bytes.fromhex(text[: 2 * length])
+            except ValueError:
+                continue
+            if (
+                len(raw) == length
+                and raw.startswith(start)
+                and crc16(raw[:-2]) == raw[-2] | raw[-1] << 8
+            ):
+                return raw
+    return None
+
+
+def _find_read(buffer: str, count: int, rejection: bool = True) -> bytes | None:
     # slave, function, byte count, data, crc (2)
-    return (5 + 2 * count) * 2
+    header = bytes([SLAVE_ID, READ_HOLDING, 2 * count])
+    return _find_reply(buffer, header, 5 + 2 * count, rejection)
 
 
-def _reply_complete(buffer: str, length: int) -> bool:
-    if _OK not in buffer:
-        return is_error(buffer)
-    payload = buffer.split(_OK, 1)[1].strip()
-    # Modbus exception replies are shorter than a normal reply.
-    try:
-        if len(payload) >= 10 and int(payload[2:4], 16) & 0x80:
-            return True
-    except ValueError:
-        return True
-    return len(payload) >= length
+def _find_write(buffer: str, start: int, count: int) -> bytes | None:
+    # slave, function, address (2), count (2), crc (2)
+    header = bytes([SLAVE_ID, WRITE_MULTIPLE, start >> 8, start & 0xFF, 0, count])
+    return _find_reply(buffer, header, 8)
 
 
-def read_complete(buffer: str, count: int) -> bool:
-    return _reply_complete(buffer, _expected_hex_length(count))
+def read_complete(buffer: str, count: int, rejection: bool = True) -> bool:
+    return _find_read(buffer, count, rejection) is not None or is_error(buffer)
 
 
-# slave, function, address (2), count (2), crc (2)
-_WRITE_REPLY_LENGTH = 8 * 2
+def write_complete(buffer: str, start: int, count: int) -> bool:
+    return _find_write(buffer, start, count) is not None or is_error(buffer)
 
 
-def write_complete(buffer: str) -> bool:
-    return _reply_complete(buffer, _WRITE_REPLY_LENGTH)
-
-
-def _payload(buffer: str, length: int) -> bytes:
-    if _OK not in buffer:
+def _checked(raw: bytes | None, buffer: str) -> bytes:
+    if raw is None:
         raise ProtocolError(f"logger returned {buffer.strip()!r}")
-    payload = buffer.split(_OK, 1)[1].strip()
-    try:
-        raw = bytes.fromhex(payload[:length])
-    except ValueError as err:
-        raise ProtocolError(f"reply is not hex: {payload!r}") from err
-    if len(raw) >= 5 and raw[1] & 0x80:
+    if raw[1] & 0x80:
         raise ExceptionReply(raw[2])
-    if len(raw) * 2 != length:
-        raise ProtocolError(f"short reply: {payload!r}")
-    if crc16(raw[:-2]) != raw[-2] | raw[-1] << 8:
-        raise ProtocolError("reply failed its CRC check")
     return raw
 
 
-def parse_read(buffer: str, count: int) -> list[int]:
-    raw = _payload(buffer, _expected_hex_length(count))
-    if raw[0] != SLAVE_ID or raw[1] != READ_HOLDING or raw[2] != 2 * count:
-        raise ProtocolError(f"unexpected reply header: {raw[:3].hex()}")
-    data = raw[3:-2]
+def parse_read(buffer: str, count: int, rejection: bool = True) -> list[int]:
+    data = _checked(_find_read(buffer, count, rejection), buffer)[3:-2]
     return [data[i] << 8 | data[i + 1] for i in range(0, len(data), 2)]
 
 
 def parse_write(buffer: str, start: int, count: int) -> None:
     """Check that the inverter echoed the address and count it was asked to write."""
-    raw = _payload(buffer, _WRITE_REPLY_LENGTH)
-    expected = bytes([SLAVE_ID, WRITE_MULTIPLE, start >> 8, start & 0xFF, 0, count])
-    if raw[:6] != expected:
-        raise ProtocolError(f"unexpected write reply: {raw.hex()}")
+    _checked(_find_write(buffer, start, count), buffer)
 
 
 def plan_blocks(
